@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const test = require('node:test');
 const { collectPendingChanges } = require('../src/commands/push');
-const { getDeployPaths, parseDeployPaths } = require('../src/lib/deploy-paths');
+const { getDeployPaths, parseDeployPaths, projectSnapshot } = require('../src/lib/deploy-paths');
 const { scanProject } = require('../src/lib/scanner');
 
 test('parseDeployPaths aceita múltiplas pastas e normaliza caminhos', () => {
@@ -45,4 +45,19 @@ test('collectPendingChanges filtra snapshots antigos antes do primeiro push', ()
   const plan = collectPendingChanges(state, ['api/publish']);
 
   assert.deepEqual(plan.uploadFiles, ['api/publish/api.dll']);
+  assert.deepEqual(plan.uploadTargets, { 'api/publish/api.dll': 'api.dll' });
+});
+
+test('projectSnapshot remove o prefixo local e impede colisões remotas', () => {
+  assert.deepEqual(
+    projectSnapshot({ 'api/publish/bin/api.dll': 'hash' }, ['api/publish']),
+    { hashes: { 'bin/api.dll': 'hash' }, sources: { 'bin/api.dll': 'api/publish/bin/api.dll' } },
+  );
+  assert.throws(
+    () => projectSnapshot({
+      'api/publish/appsettings.json': 'a',
+      'web/publish/appsettings.json': 'b',
+    }, ['api/publish', 'web/publish']),
+    /colisão de deploy/,
+  );
 });

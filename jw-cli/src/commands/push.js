@@ -4,7 +4,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
 const { createBackup, formatTimestamp, joinRemote } = require('../lib/backup');
-const { getDeployPaths, isInDeployPaths } = require('../lib/deploy-paths');
+const { getDeployPaths, projectSnapshot } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { appendDeploy } = require('../lib/manifest');
@@ -29,23 +29,21 @@ function collectPendingChanges(state, deployPaths = ['.']) {
   if (pendingCommits.length === 0) return { pendingCommits, uploadFiles: [], deleteFiles: [], firstPush: false };
 
   const firstPush = !state.lastPush && !state.commits.some((commit) => commit.pushed === true);
-  if (firstPush) {
-    const latestCommit = state.commits[state.commits.length - 1];
-    return {
-      pendingCommits,
-      uploadFiles: Object.keys(latestCommit.snapshot || {}).filter((filePath) => isInDeployPaths(filePath, deployPaths)).map(safeRelativePath).sort(),
-      deleteFiles: [],
-      firstPush,
-    };
-  }
-
   const lastPushedCommit = [...state.commits].reverse().find((commit) => commit.pushed === true);
   const latestPendingCommit = pendingCommits[pendingCommits.length - 1];
-  const diff = computeDiff(lastPushedCommit && lastPushedCommit.snapshot || {}, latestPendingCommit.snapshot || {});
+  const previous = projectSnapshot(firstPush ? {} : lastPushedCommit && lastPushedCommit.snapshot || {}, deployPaths);
+  const current = projectSnapshot(latestPendingCommit.snapshot || {}, deployPaths);
+  const diff = computeDiff(previous.hashes, current.hashes);
+  const uploadRemotePaths = [...diff.added, ...diff.modified].sort();
+  const deleteRemotePaths = diff.deleted.sort();
+  const uploadFiles = uploadRemotePaths.map((remotePath) => safeRelativePath(current.sources[remotePath]));
+  const deleteFiles = deleteRemotePaths.map((remotePath) => safeRelativePath(previous.sources[remotePath]));
   return {
     pendingCommits,
-    uploadFiles: [...diff.added, ...diff.modified].filter((filePath) => isInDeployPaths(filePath, deployPaths)).map(safeRelativePath).sort(),
-    deleteFiles: diff.deleted.filter((filePath) => isInDeployPaths(filePath, deployPaths)).map(safeRelativePath).sort(),
+    uploadFiles,
+    deleteFiles,
+    uploadTargets: Object.fromEntries(uploadRemotePaths.map((remotePath) => [current.sources[remotePath], remotePath])),
+    deleteTargets: Object.fromEntries(deleteRemotePaths.map((remotePath) => [previous.sources[remotePath], remotePath])),
     firstPush,
   };
 }
@@ -103,9 +101,13 @@ async function runPush(options = {}) {
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
     logInfo(`Backup simulado: ${backupFile}`);
     logInfo(`Arquivos que seriam enviados (${plan.uploadFiles.length}):`);
-    for (const filePath of plan.uploadFiles) logInfo(`  + ${filePath}`);
+    for (const filePath of plan.uploadFiles) {
+      logInfo(`  + ${filePath} -> ${remoteFilePath(config.remote.remotePath, plan.uploadTargets[filePath])}`);
+    }
     logInfo(`Arquivos que seriam removidos (${plan.deleteFiles.length}):`);
-    for (const filePath of plan.deleteFiles) logInfo(`  - ${filePath}`);
+    for (const filePath of plan.deleteFiles) {
+      logInfo(`  - ${remoteFilePath(config.remote.remotePath, plan.deleteTargets[filePath])}`);
+    }
     return {
       dryRun: true,
       uploadedFiles: plan.uploadFiles,
@@ -126,11 +128,11 @@ async function runPush(options = {}) {
 
     for (const filePath of plan.uploadFiles) {
       const localPath = path.resolve(cwd, ...filePath.split('/'));
-      await client.uploadFile(localPath, remoteFilePath(config.remote.remotePath, filePath));
+      await client.uploadFile(localPath, remoteFilePath(config.remote.remotePath, plan.uploadTargets[filePath]));
       uploadedFiles.push(filePath);
     }
     for (const filePath of plan.deleteFiles) {
-      await client.deleteFile(remoteFilePath(config.remote.remotePath, filePath));
+      await client.deleteFile(remoteFilePath(config.remote.remotePath, plan.deleteTargets[filePath]));
       deletedFiles.push(filePath);
     }
 

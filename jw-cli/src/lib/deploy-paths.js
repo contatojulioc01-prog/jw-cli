@@ -30,6 +30,30 @@ function filterSnapshot(snapshot, deployPaths) {
   return Object.fromEntries(Object.entries(snapshot || {}).filter(([filePath]) => isInDeployPaths(filePath, deployPaths)));
 }
 
+function relativeDeployFilePath(filePath, deployPaths) {
+  const normalizedFile = String(filePath).replace(/\\/g, '/').replace(/^\.\//, '');
+  if (deployPaths.includes('.')) return normalizedFile;
+  const matchingPath = deployPaths
+    .filter((deployPath) => normalizedFile.startsWith(`${deployPath}/`))
+    .sort((left, right) => right.length - left.length)[0];
+  if (!matchingPath) throw new Error(`arquivo fora dos deployPath configurados: ${filePath}`);
+  return normalizedFile.slice(matchingPath.length + 1);
+}
+
+function projectSnapshot(snapshot, deployPaths) {
+  const hashes = {};
+  const sources = {};
+  for (const [filePath, hash] of Object.entries(filterSnapshot(snapshot, deployPaths))) {
+    const remotePath = relativeDeployFilePath(filePath, deployPaths);
+    if (sources[remotePath] && sources[remotePath] !== filePath) {
+      throw new Error(`colisão de deploy: ${sources[remotePath]} e ${filePath} seriam enviados para o mesmo caminho remoto: ${remotePath}`);
+    }
+    hashes[remotePath] = hash;
+    sources[remotePath] = filePath;
+  }
+  return { hashes, sources };
+}
+
 function parseDeployPaths(value) {
   const values = Array.isArray(value) ? value : String(value).split(',');
   const paths = values.map((item) => String(item).trim()).filter(Boolean);
@@ -38,4 +62,12 @@ function parseDeployPaths(value) {
   return normalized.includes('.') ? ['.'] : normalized;
 }
 
-module.exports = { filterSnapshot, getDeployPaths, isInDeployPaths, normalizeDeployPath, parseDeployPaths };
+module.exports = {
+  filterSnapshot,
+  getDeployPaths,
+  isInDeployPaths,
+  normalizeDeployPath,
+  parseDeployPaths,
+  projectSnapshot,
+  relativeDeployFilePath,
+};

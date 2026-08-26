@@ -154,6 +154,10 @@ async function createBackup(remoteClient, jwConfig, options = {}) {
       try {
         const result = await remoteClient.execCommand(command);
         if (result.code === 0) return backup.remotePath;
+        if (jwConfig.backup.format === 'zip' && result.code === 12) {
+          logWarn('Diretório remoto vazio; criando um backup inicial vazio.');
+          return await createLocalFallback(remoteClient, jwConfig, backup);
+        }
         if (!isCommandUnavailable(result)) {
           throw new Error(result.stderr || `comando remoto terminou com código ${result.code}`);
         }

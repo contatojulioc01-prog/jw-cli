@@ -109,7 +109,7 @@ Autenticação por senha usa:
 
 Para FTP, defina `remote.protocol` como `ftp` e normalmente use a porta `21`. Senhas são armazenadas no arquivo `.jw`; proteja suas permissões e nunca o versione. O comando `jw config` mostra `********` no lugar da senha.
 
-`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. Os caminhos relativos são preservados no servidor. Se o campo não existir, o CLI mantém o comportamento anterior e considera o projeto inteiro.
+`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O conteúdo de cada pasta é enviado diretamente para `remotePath`, sem repetir o prefixo local. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Se o campo não existir, o CLI mantém o comportamento anterior e considera o projeto inteiro.
 
 ## Arquivo `.jwignore`
 

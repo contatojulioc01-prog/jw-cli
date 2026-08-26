@@ -27,7 +27,7 @@ function buildQuestions() {
     {
       type: 'list', name: 'authType', message: 'Tipo de autenticação SSH:',
       choices: [{ name: 'Chave privada', value: 'key' }, { name: 'Senha', value: 'password' }],
-      default: 'key', when: (answers) => answers.protocol === 'ssh',
+      default: 'password', when: (answers) => answers.protocol === 'ssh',
     },
     {
       type: 'input', name: 'keyPath', message: 'Caminho da chave privada:', default: '~/.ssh/id_rsa',
