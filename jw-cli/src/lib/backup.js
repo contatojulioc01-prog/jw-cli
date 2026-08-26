@@ -183,4 +183,6 @@ module.exports = {
   formatTimestamp,
   isCommandUnavailable,
   joinRemote,
+  powerShellQuote,
+  shellQuote,
 };

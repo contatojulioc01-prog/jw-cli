@@ -3,7 +3,7 @@ const os = require('os');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
-const { createBackup, formatTimestamp, joinRemote } = require('../lib/backup');
+const { createBackup, formatTimestamp, joinRemote, powerShellQuote, shellQuote } = require('../lib/backup');
 const { getDeployPaths, projectSnapshot } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
@@ -22,6 +22,70 @@ function safeRelativePath(filePath) {
 
 function remoteFilePath(remoteRoot, relativePath) {
   return path.posix.join(remoteRoot.replace(/\\/g, '/'), safeRelativePath(relativePath));
+}
+
+function remoteDeployRoot(config) {
+  const remoteRoot = config.remote.remotePath;
+  if (!config.deployFolder) return remoteRoot;
+  const folder = String(config.deployFolder).trim();
+  if (!folder || folder === '.' || folder === '..' || /[\\/:*?"<>|]/.test(folder)) {
+    throw new Error(`nome de pasta remota inválido: ${config.deployFolder}`);
+  }
+  return remoteFilePath(remoteRoot, folder);
+}
+
+function pm2Process(config) {
+  if (!config.pm2 || config.pm2.process === undefined || config.pm2.process === null) return null;
+  const processCode = String(config.pm2.process).trim();
+  if (!/^[A-Za-z0-9._:-]+$/.test(processCode)) {
+    throw new Error('ID ou nome do processo PM2 inválido no arquivo .jw.');
+  }
+  if (config.remote.protocol !== 'ssh') {
+    throw new Error('O controle do PM2 requer conexão SSH.');
+  }
+  return processCode;
+}
+
+async function runPm2Command(client, action, processCode) {
+  const result = await client.execCommand(`pm2 ${action} ${processCode}`);
+  if (!result || result.code !== 0) {
+    const details = result && String(result.stderr || result.stdout || '').trim();
+    throw new Error(`Falha ao executar pm2 ${action} ${processCode}${details ? `: ${details}` : '.'}`);
+  }
+}
+
+function postDeployCommands(config) {
+  if (config.postDeployCommands === undefined) return [];
+  if (!Array.isArray(config.postDeployCommands)) {
+    throw new Error('postDeployCommands deve ser uma lista de comandos no arquivo .jw.');
+  }
+  const commands = config.postDeployCommands.map((command) => String(command).trim());
+  if (commands.some((command) => !command)) {
+    throw new Error('postDeployCommands não pode conter comandos vazios.');
+  }
+  if (commands.length > 0 && config.remote.protocol !== 'ssh') {
+    throw new Error('Comandos pós-deploy requerem conexão SSH.');
+  }
+  return commands;
+}
+
+function buildPostDeployCommand(config, deployRoot, command) {
+  if (config.remote.os === 'windows') {
+    const script = `$ErrorActionPreference='Stop'; Set-Location -LiteralPath ${powerShellQuote(deployRoot)}; & { ${command} }; if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`;
+    return `powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`;
+  }
+  return `cd ${shellQuote(deployRoot)} && ${command}`;
+}
+
+async function runPostDeployCommands(client, config, deployRoot, commands) {
+  for (const command of commands) {
+    logInfo(`Executando comando pós-deploy: ${command}`);
+    const result = await client.execCommand(buildPostDeployCommand(config, deployRoot, command));
+    if (!result || result.code !== 0) {
+      const details = result && String(result.stderr || result.stdout || '').trim();
+      throw new Error(`Falha no comando pós-deploy "${command}"${details ? `: ${details}` : '.'}`);
+    }
+  }
 }
 
 function collectPendingChanges(state, deployPaths = ['.']) {
@@ -82,6 +146,9 @@ async function runPush(options = {}) {
   const config = await loadConfig(cwd);
   const state = await loadState(cwd);
   const plan = collectPendingChanges(state, getDeployPaths(config));
+  const deployRoot = remoteDeployRoot(config);
+  const processCode = pm2Process(config);
+  const commands = postDeployCommands(config);
 
   if (plan.pendingCommits.length === 0) {
     logWarn('nada para enviar, rode jw commit primeiro');
@@ -100,13 +167,15 @@ async function runPush(options = {}) {
     logWarn('DRY RUN: nenhuma conexão será realizada e nenhum arquivo será alterado.');
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
     logInfo(`Backup simulado: ${backupFile}`);
+    if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 start ${processCode} depois do deploy.`);
+    for (const command of commands) logInfo(`Comando pós-deploy: ${command} (em ${deployRoot})`);
     logInfo(`Arquivos que seriam enviados (${plan.uploadFiles.length}):`);
     for (const filePath of plan.uploadFiles) {
-      logInfo(`  + ${filePath} -> ${remoteFilePath(config.remote.remotePath, plan.uploadTargets[filePath])}`);
+      logInfo(`  + ${filePath} -> ${remoteFilePath(deployRoot, plan.uploadTargets[filePath])}`);
     }
     logInfo(`Arquivos que seriam removidos (${plan.deleteFiles.length}):`);
     for (const filePath of plan.deleteFiles) {
-      logInfo(`  - ${remoteFilePath(config.remote.remotePath, plan.deleteTargets[filePath])}`);
+      logInfo(`  - ${remoteFilePath(deployRoot, plan.deleteTargets[filePath])}`);
     }
     return {
       dryRun: true,
@@ -120,21 +189,29 @@ async function runPush(options = {}) {
 
   let client;
   let backupFile;
+  let pm2Stopped = false;
   const uploadedFiles = [];
   const deletedFiles = [];
   try {
     client = await clientFactory(config);
+    if (processCode) {
+      logInfo(`Parando processo PM2: ${processCode}`);
+      await runPm2Command(client, 'stop', processCode);
+      pm2Stopped = true;
+    }
     backupFile = await backupCreator(client, config);
 
     for (const filePath of plan.uploadFiles) {
       const localPath = path.resolve(cwd, ...filePath.split('/'));
-      await client.uploadFile(localPath, remoteFilePath(config.remote.remotePath, plan.uploadTargets[filePath]));
+      await client.uploadFile(localPath, remoteFilePath(deployRoot, plan.uploadTargets[filePath]));
       uploadedFiles.push(filePath);
     }
     for (const filePath of plan.deleteFiles) {
-      await client.deleteFile(remoteFilePath(config.remote.remotePath, plan.deleteTargets[filePath]));
+      await client.deleteFile(remoteFilePath(deployRoot, plan.deleteTargets[filePath]));
       deletedFiles.push(filePath);
     }
+
+    await runPostDeployCommands(client, config, deployRoot, commands);
 
     const dateValue = options.now ? options.now() : new Date();
     const date = dateValue instanceof Date ? dateValue.toISOString() : new Date(dateValue).toISOString();
@@ -158,6 +235,12 @@ async function runPush(options = {}) {
     };
     await saveState(cwd, nextState);
 
+    if (processCode) {
+      logInfo(`Iniciando processo PM2: ${processCode}`);
+      await runPm2Command(client, 'start', processCode);
+      pm2Stopped = false;
+    }
+
     logSuccess('Deploy concluído com sucesso.');
     logInfo(`Arquivos enviados: ${uploadedFiles.length}`);
     logInfo(`Arquivos deletados: ${deletedFiles.length}`);
@@ -165,6 +248,15 @@ async function runPush(options = {}) {
     logInfo(`Horário: ${date}`);
     return { uploadedFiles, deletedFiles, backupFile, date, commitIds, firstPush: plan.firstPush };
   } catch (error) {
+    if (client && pm2Stopped) {
+      try {
+        logWarn(`O deploy falhou; tentando iniciar novamente o processo PM2: ${processCode}`);
+        await runPm2Command(client, 'start', processCode);
+        pm2Stopped = false;
+      } catch (restartError) {
+        error.message = `${error.message} Também não foi possível reiniciar o PM2: ${restartError.message}`;
+      }
+    }
     if (uploadedFiles.length > 0) {
       logError('Arquivos enviados antes da falha:');
       for (const filePath of uploadedFiles) logError(`  ${filePath}`);
@@ -193,6 +285,12 @@ module.exports = command;
 module.exports.collectPendingChanges = collectPendingChanges;
 module.exports.deployActor = deployActor;
 module.exports.preflightLocalFiles = preflightLocalFiles;
+module.exports.pm2Process = pm2Process;
+module.exports.postDeployCommands = postDeployCommands;
+module.exports.buildPostDeployCommand = buildPostDeployCommand;
+module.exports.remoteDeployRoot = remoteDeployRoot;
 module.exports.remoteFilePath = remoteFilePath;
+module.exports.runPm2Command = runPm2Command;
+module.exports.runPostDeployCommands = runPostDeployCommands;
 module.exports.runPush = runPush;
 module.exports.safeRelativePath = safeRelativePath;

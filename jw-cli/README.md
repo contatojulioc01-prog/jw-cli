@@ -34,7 +34,7 @@ jw push --dry-run
 jw push
 ```
 
-O `init` solicita protocolo, host, porta, usuário, autenticação, caminho remoto e opções de backup. Uma falha no teste inicial da conexão não remove os arquivos locais criados.
+O `init` solicita protocolo, host, porta, usuário, autenticação, caminho remoto, pasta de destino, processo PM2 (via SSH) e opções de backup. Uma falha no teste inicial da conexão não remove os arquivos locais criados.
 
 ## Comandos
 
@@ -61,7 +61,10 @@ Valores de `config set` que sejam JSON são convertidos para o tipo corresponden
 ```bash
 jw config set remote.port 2222
 jw config set deployPath '["api/publish","web/publish"]'
-jw config set backup.format '"tar.gz"'
+jw config set deployFolder api-prod
+jw config set pm2.process controles-api
+jw config set postDeployCommands '["npm i","npm run build"]'
+jw config set backup.format '"zip"'
 ```
 
 Textos comuns, como endereços e caminhos, podem ser informados sem aspas JSON.
@@ -75,9 +78,9 @@ Exemplo com SSH e chave privada:
 ```json
 {
   "deployPath": [
-    "api/publish",
-    "web/publish"
+    "backend/Controles.API/publish"
   ],
+  "deployFolder": "api-prod",
   "remote": {
     "protocol": "ssh",
     "host": "192.168.1.50",
@@ -92,8 +95,15 @@ Exemplo com SSH e chave privada:
   },
   "backup": {
     "folder": "BKP",
-    "format": "zip"
+    "format": "tar.gz"
   },
+  "pm2": {
+    "process": "controles-api"
+  },
+  "postDeployCommands": [
+    "npm i",
+    "npm run build"
+  ],
   "manifestFile": "jw-deploys.json"
 }
 ```
@@ -109,7 +119,11 @@ Autenticação por senha usa:
 
 Para FTP, defina `remote.protocol` como `ftp` e normalmente use a porta `21`. Senhas são armazenadas no arquivo `.jw`; proteja suas permissões e nunca o versione. O comando `jw config` mostra `********` no lugar da senha.
 
-`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O conteúdo de cada pasta é enviado diretamente para `remotePath`, sem repetir o prefixo local. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Se o campo não existir, o CLI mantém o comportamento anterior e considera o projeto inteiro.
+`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O prefixo local é removido e o conteúdo é enviado diretamente para `<remotePath>/<deployFolder>`. Por exemplo, `backend/Controles.API/publish/api.dll`, com `deployFolder` igual a `api-prod`, vira `/var/www/minha-app/api-prod/api.dll`. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Projetos antigos sem `deployFolder` continuam enviando diretamente para `remotePath`.
+
+Quando `pm2.process` está configurado, `jw push` executa `pm2 stop <processo>` antes do backup e `pm2 start <processo>` após concluir o deploy. O valor pode ser o ID ou o nome do processo. Se o deploy falhar depois da parada, o CLI tenta iniciar o processo novamente. Esse recurso exige SSH e não é oferecido em configurações FTP.
+
+No fim do `jw init`, o comando pós-deploy predefinido `npm i` é apresentado com as opções `S - Sim` e `N - Não`. A última opção permite digitar um comando específico. Os escolhidos são guardados em `postDeployCommands` e executados na ordem selecionada, dentro de `<remotePath>/<deployFolder>`, depois dos uploads e antes do `pm2 start`. Nenhum comando vem habilitado por padrão. Se um deles falhar, os seguintes não são executados, o deploy falha e o CLI tenta iniciar o PM2 novamente. A lista predefinida fica centralizada em `POST_DEPLOY_COMMANDS`, permitindo adicionar novas opções futuramente sem mudar esse fluxo.
 
 ## Arquivo `.jwignore`
 
@@ -132,10 +146,10 @@ O estado local fica em `.jwdata/state.json`. Não há staging separado: `jw comm
 Antes de modificar o servidor, `jw push` cria um backup em:
 
 ```text
-<remotePath>/<backup.folder>/backup_AAAAMMDD_HHmmss.zip
+<remotePath>/<backup.folder>/backup_AAAAMMDD_HHmmss.tar.gz
 ```
 
-O formato também pode ser `tar.gz`. Via SSH, a compactação é tentada no servidor. Via FTP, ou quando o compactador remoto não está disponível, o conteúdo é baixado para uma pasta temporária, compactado localmente e reenviado. A pasta de backups nunca é incluída dentro do próprio backup.
+O formato também pode ser `zip`. Via SSH, a compactação é tentada no servidor. Via FTP, ou quando o compactador remoto não está disponível, o conteúdo é baixado para uma pasta temporária, compactado localmente e reenviado. A pasta de backups nunca é incluída dentro do próprio backup.
 
 Se o backup falhar, o deploy é abortado antes dos uploads. Se a conexão cair durante o envio, os commits permanecem pendentes e o CLI lista os arquivos que chegaram a ser enviados.
 

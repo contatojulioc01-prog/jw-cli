@@ -85,7 +85,7 @@ cd C:\caminho\do\meu-projeto
 jw init
 ```
 
-O assistente pede protocolo, host, porta, usuário, autenticação, caminho remoto, sistema do servidor, pasta e formato do backup, nome do manifest e responsável pelo deploy.
+O assistente pede protocolo, host, porta, usuário, autenticação, caminho remoto, sistema do servidor, ID ou nome do processo PM2 (via SSH), pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico.
 
 Ele cria:
 
@@ -126,7 +126,7 @@ jw push
 jw log
 ```
 
-No primeiro `push`, todos os arquivos do último snapshot são enviados. Antes, é criado um backup como `BKP/backup_20260825_143000.zip`. No fim, o manifest remoto registra ID, data, commits, backup, quantidades, protocolo e responsável.
+No primeiro `push`, todos os arquivos do último snapshot são enviados. Com PM2 configurado, o processo é parado antes do backup e iniciado novamente depois do deploy. Antes dos uploads, é criado um backup como `BKP/backup_20260825_143000.tar.gz`. No fim, o manifest remoto registra ID, data, commits, backup, quantidades, protocolo e responsável.
 
 ## 7. Atualizações seguintes
 
@@ -172,7 +172,7 @@ Lista commits do mais recente ao mais antigo com ID curto, data, estado (`penden
 
 ### `jw push` / `jw deploy`
 
-`deploy` é alias de `push`. Identifica commits pendentes, valida arquivos locais, cria o backup, envia arquivos novos ou alterados, remove os excluídos, atualiza o manifest e marca os commits como enviados.
+`deploy` é alias de `push`. Identifica commits pendentes, valida arquivos locais, para o processo PM2 configurado, cria o backup, envia arquivos novos ou alterados para a pasta de destino, remove os excluídos, executa os comandos pós-deploy em ordem, atualiza o manifest, marca os commits como enviados e inicia o processo PM2 novamente. Em caso de falha depois da parada, tenta iniciar o processo antes de desconectar.
 
 ### `jw push --dry-run`
 
@@ -262,6 +262,7 @@ jw --verbose push
 | Caminho | Finalidade | Exemplo |
 | --- | --- | --- |
 | `deployPath` | Pastas locais incluídas no deploy. | `["api/publish", "web/publish"]` |
+| `deployFolder` | Pasta de destino acrescentada ao caminho remoto. | `api-prod` |
 | `remote.protocol` | Protocolo de conexão. | `ssh` ou `ftp` |
 | `remote.host` | Nome ou IP do servidor. | `192.168.1.50` |
 | `remote.port` | Porta do serviço. | `22` |
@@ -271,6 +272,8 @@ jw --verbose push
 | `remote.auth.password` | Senha quando aplicável. | valor secreto |
 | `remote.remotePath` | Raiz da aplicação no servidor. | `/var/www/app` |
 | `remote.os` | Sistema remoto. | `linux` ou `windows` |
+| `pm2.process` | ID ou nome do processo parado e iniciado no push SSH. | `controles-api` ou `0` |
+| `postDeployCommands` | Comandos SSH executados em ordem na pasta de destino. | `["npm i", "npm run build"]` |
 | `backup.folder` | Pasta preservada de backups. | `BKP` |
 | `backup.format` | Formato do arquivo. | `zip` ou `tar.gz` |
 | `manifestFile` | Histórico remoto de deploys. | `jw-deploys.json` |
