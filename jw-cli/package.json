@@ -1,0 +1,31 @@
+{
+  "name": "jw-cli",
+  "version": "0.1.0",
+  "description": "CLI de deploy via SSH/FTP",
+  "main": "bin/jw.js",
+  "bin": {
+    "jw": "./bin/jw.js"
+  },
+  "scripts": {
+    "start": "node bin/jw.js",
+    "test": "node bin/jw.js --help"
+  },
+  "keywords": [
+    "cli",
+    "deploy",
+    "ssh",
+    "ftp"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "basic-ftp": "^5.0.5",
+    "chalk": "^4.1.2",
+    "commander": "^14.0.0",
+    "ignore": "^7.0.5",
+    "inquirer": "^12.9.4",
+    "ssh2": "^1.17.0",
+    "tar": "^7.5.22",
+    "unzipper": "^0.12.5"
+  }
+}
