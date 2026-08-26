@@ -4,6 +4,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
 const { createBackup, formatTimestamp, joinRemote } = require('../lib/backup');
+const { getDeployPaths, isInDeployPaths } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { appendDeploy } = require('../lib/manifest');
@@ -23,7 +24,7 @@ function remoteFilePath(remoteRoot, relativePath) {
   return path.posix.join(remoteRoot.replace(/\\/g, '/'), safeRelativePath(relativePath));
 }
 
-function collectPendingChanges(state) {
+function collectPendingChanges(state, deployPaths = ['.']) {
   const pendingCommits = state.commits.filter((commit) => commit.pushed === false);
   if (pendingCommits.length === 0) return { pendingCommits, uploadFiles: [], deleteFiles: [], firstPush: false };
 
@@ -32,7 +33,7 @@ function collectPendingChanges(state) {
     const latestCommit = state.commits[state.commits.length - 1];
     return {
       pendingCommits,
-      uploadFiles: Object.keys(latestCommit.snapshot || {}).map(safeRelativePath).sort(),
+      uploadFiles: Object.keys(latestCommit.snapshot || {}).filter((filePath) => isInDeployPaths(filePath, deployPaths)).map(safeRelativePath).sort(),
       deleteFiles: [],
       firstPush,
     };
@@ -43,8 +44,8 @@ function collectPendingChanges(state) {
   const diff = computeDiff(lastPushedCommit && lastPushedCommit.snapshot || {}, latestPendingCommit.snapshot || {});
   return {
     pendingCommits,
-    uploadFiles: [...diff.added, ...diff.modified].map(safeRelativePath).sort(),
-    deleteFiles: diff.deleted.map(safeRelativePath).sort(),
+    uploadFiles: [...diff.added, ...diff.modified].filter((filePath) => isInDeployPaths(filePath, deployPaths)).map(safeRelativePath).sort(),
+    deleteFiles: diff.deleted.filter((filePath) => isInDeployPaths(filePath, deployPaths)).map(safeRelativePath).sort(),
     firstPush,
   };
 }
@@ -82,7 +83,7 @@ async function runPush(options = {}) {
   const manifestAppender = options.manifestAppender || appendDeploy;
   const config = await loadConfig(cwd);
   const state = await loadState(cwd);
-  const plan = collectPendingChanges(state);
+  const plan = collectPendingChanges(state, getDeployPaths(config));
 
   if (plan.pendingCommits.length === 0) {
     logWarn('nada para enviar, rode jw commit primeiro');

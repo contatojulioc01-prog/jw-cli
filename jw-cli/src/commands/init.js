@@ -2,6 +2,7 @@ const fs = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { Command } = require('commander');
+const { parseDeployPaths } = require('../lib/deploy-paths');
 const { logSuccess, logWarn, logInfo } = require('../lib/logger');
 const { testRemoteConnection } = require('../lib/remote-connection');
 
@@ -43,6 +44,13 @@ function buildQuestions() {
     { type: 'list', name: 'backupFormat', message: 'Formato do backup:', choices: ['zip', 'tar.gz'], default: 'zip' },
     { type: 'input', name: 'manifestFile', message: 'Nome do arquivo de manifest:', default: 'jw-deploys.json', validate: required, filter: (value) => String(value).trim() },
     { type: 'input', name: 'identityName', message: 'Nome de quem fará os deploys:', default: os.userInfo().username, validate: required, filter: (value) => String(value).trim() },
+    {
+      type: 'input',
+      name: 'deployPath',
+      message: 'Pastas locais para deploy (separe por vírgula):',
+      default: '.',
+      filter: parseDeployPaths,
+    },
   ];
 }
 
@@ -51,6 +59,7 @@ function buildConfig(answers) {
     ? { type: 'key', keyPath: answers.keyPath }
     : { type: 'password', password: answers.password };
   return {
+    deployPath: parseDeployPaths(answers.deployPath === undefined ? ['.'] : answers.deployPath),
     remote: {
       protocol: answers.protocol,
       host: answers.host,

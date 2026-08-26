@@ -60,6 +60,7 @@ Valores de `config set` que sejam JSON são convertidos para o tipo corresponden
 
 ```bash
 jw config set remote.port 2222
+jw config set deployPath '["api/publish","web/publish"]'
 jw config set backup.format '"tar.gz"'
 ```
 
@@ -73,6 +74,10 @@ Exemplo com SSH e chave privada:
 
 ```json
 {
+  "deployPath": [
+    "api/publish",
+    "web/publish"
+  ],
   "remote": {
     "protocol": "ssh",
     "host": "192.168.1.50",
@@ -103,6 +108,8 @@ Autenticação por senha usa:
 ```
 
 Para FTP, defina `remote.protocol` como `ftp` e normalmente use a porta `21`. Senhas são armazenadas no arquivo `.jw`; proteja suas permissões e nunca o versione. O comando `jw config` mostra `********` no lugar da senha.
+
+`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. Os caminhos relativos são preservados no servidor. Se o campo não existir, o CLI mantém o comportamento anterior e considera o projeto inteiro.
 
 ## Arquivo `.jwignore`
 

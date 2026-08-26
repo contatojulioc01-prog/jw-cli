@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node bin/jw.js",
-    "test": "node bin/jw.js --help"
+    "test": "node --test"
   },
   "keywords": [
     "cli",

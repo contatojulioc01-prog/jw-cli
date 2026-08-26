@@ -43,4 +43,26 @@ async function scanProject(rootPath, deployPaths = ['.']) {
       const normalizedPath = toPosixPath(relativePath);
       if (entry.isDirectory()) {
         if (!matcher.ignores(`${normalizedPath}/`)) await walk(relativePath);
-      } else if (entry.isFile() && !matcher.ignores(normalize
+      } else if (entry.isFile() && !matcher.ignores(normalizedPath)) {
+        snapshot[normalizedPath] = await hashFile(path.join(root, relativePath));
+      }
+    }
+  }
+
+  for (const deployPath of roots) {
+    const relativeRoot = deployPath === '.' ? '' : deployPath.split('/').join(path.sep);
+    const absoluteRoot = path.resolve(root, relativeRoot);
+    const relativeCheck = path.relative(root, absoluteRoot);
+    if (relativeCheck.startsWith('..') || path.isAbsolute(relativeCheck)) throw new Error(`deployPath inseguro: ${deployPath}`);
+    try {
+      const stats = await fs.stat(absoluteRoot);
+      if (!stats.isDirectory()) throw new Error('não é uma pasta');
+    } catch (error) {
+      throw new Error(`deployPath não encontrado ou inválido: ${deployPath} (${error.message})`);
+    }
+    await walk(relativeRoot);
+  }
+  return snapshot;
+}
+
+module.exports = { ALWAYS_IGNORED, scanProject, toPosixPath };

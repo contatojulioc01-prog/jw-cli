@@ -1,7 +1,7 @@
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
 const { computeDiff, hasChanges } = require('../lib/diff');
-const { getDeployPaths } = require('../lib/deploy-paths');
+const { filterSnapshot, getDeployPaths } = require('../lib/deploy-paths');
 const { logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { storeSnapshotObjects } = require('../lib/object-store');
 const { loadConfig } = require('../lib/project-config');
@@ -19,8 +19,9 @@ async function runCommit(message, options = {}) {
   await ensureInitialized(cwd);
   const config = await loadConfig(cwd);
   const state = await loadState(cwd);
-  const snapshot = await scanProject(cwd, getDeployPaths(config));
-  const changes = computeDiff(getLastSnapshot(state), snapshot);
+  const deployPaths = getDeployPaths(config);
+  const snapshot = await scanProject(cwd, deployPaths);
+  const changes = computeDiff(filterSnapshot(getLastSnapshot(state), deployPaths), snapshot);
 
   if (!hasChanges(changes)) {
     logWarn('nada para commitar, diretório limpo');
@@ -52,4 +53,8 @@ async function runCommit(message, options = {}) {
 
 const command = new Command('commit')
   .description('Registra as alterações para deploy')
-  .option(
+  .option('-m, --message <message>', 'mensagem do commit')
+  .action((commandOptions) => runCommit(commandOptions.message));
+
+module.exports = command;
+module.exports.runCommit = runCommit;

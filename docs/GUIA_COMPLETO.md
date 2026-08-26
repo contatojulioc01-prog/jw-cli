@@ -190,6 +190,7 @@ Altera uma chave por caminho com pontos:
 jw config set remote.host 192.168.1.50
 jw config set remote.port 2222
 jw config set remote.remotePath C:\inetpub\wwwroot\app
+jw config set deployPath '["api/publish","web/publish"]'
 jw config set backup.folder BKP
 jw config set backup.format tar.gz
 jw config set manifestFile jw-deploys.json
@@ -260,6 +261,7 @@ jw --verbose push
 
 | Caminho | Finalidade | Exemplo |
 | --- | --- | --- |
+| `deployPath` | Pastas locais incluídas no deploy. | `["api/publish", "web/publish"]` |
 | `remote.protocol` | Protocolo de conexão. | `ssh` ou `ftp` |
 | `remote.host` | Nome ou IP do servidor. | `192.168.1.50` |
 | `remote.port` | Porta do serviço. | `22` |

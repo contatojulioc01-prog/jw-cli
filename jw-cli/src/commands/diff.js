@@ -3,7 +3,7 @@ const path = require('path');
 const { Command } = require('commander');
 const { renderLineDiff } = require('../lib/content-diff');
 const { computeDiff, hasChanges } = require('../lib/diff');
-const { getDeployPaths } = require('../lib/deploy-paths');
+const { filterSnapshot, getDeployPaths } = require('../lib/deploy-paths');
 const { logInfo, logWarn } = require('../lib/logger');
 const { readObject } = require('../lib/object-store');
 const { loadConfig } = require('../lib/project-config');
@@ -15,8 +15,9 @@ async function runDiff(options = {}) {
   await ensureInitialized(cwd);
   const config = await loadConfig(cwd);
   const state = await loadState(cwd);
-  const oldSnapshot = getLastSnapshot(state);
-  const newSnapshot = await scanProject(cwd, getDeployPaths(config));
+  const deployPaths = getDeployPaths(config);
+  const oldSnapshot = filterSnapshot(getLastSnapshot(state), deployPaths);
+  const newSnapshot = await scanProject(cwd, deployPaths);
   const diff = computeDiff(oldSnapshot, newSnapshot);
   if (!hasChanges(diff)) {
     logInfo('nada para commitar, diretório limpo');
@@ -37,4 +38,9 @@ async function runDiff(options = {}) {
   return diff;
 }
 
-const command = ne
+const command = new Command('diff')
+  .description('Mostra diferenças de conteúdo desde o último commit')
+  .action(() => runDiff());
+
+module.exports = command;
+module.exports.runDiff = runDiff;

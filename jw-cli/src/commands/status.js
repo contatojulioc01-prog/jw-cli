@@ -1,6 +1,6 @@
 const { Command } = require('commander');
 const { computeDiff, hasChanges } = require('../lib/diff');
-const { getDeployPaths } = require('../lib/deploy-paths');
+const { filterSnapshot, getDeployPaths } = require('../lib/deploy-paths');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { loadConfig } = require('../lib/project-config');
 const { ensureInitialized, getLastSnapshot, loadState } = require('../lib/project-state');
@@ -22,11 +22,17 @@ async function runStatus(options = {}) {
   await ensureInitialized(cwd);
   const config = await loadConfig(cwd);
   const state = await loadState(cwd);
-  const snapshot = await scanProject(cwd, getDeployPaths(config));
-  const diff = computeDiff(getLastSnapshot(state), snapshot);
+  const deployPaths = getDeployPaths(config);
+  const snapshot = await scanProject(cwd, deployPaths);
+  const diff = computeDiff(filterSnapshot(getLastSnapshot(state), deployPaths), snapshot);
   printDiff(diff);
   return diff;
 }
 
 const command = new Command('status')
-  .des
+  .description('Exibe o estado dos arquivos locais')
+  .action(() => runStatus());
+
+module.exports = command;
+module.exports.printDiff = printDiff;
+module.exports.runStatus = runStatus;
