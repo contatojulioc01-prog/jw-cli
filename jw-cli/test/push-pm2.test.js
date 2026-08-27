@@ -5,18 +5,20 @@ const path = require('path');
 const test = require('node:test');
 const { buildPostDeployCommand, runPush } = require('../src/commands/push');
 
-async function createProject() {
+async function createProject(options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jw-push-pm2-'));
   await fs.mkdir(path.join(root, '.jwdata'), { recursive: true });
   await fs.mkdir(path.join(root, 'backend', 'publish'), { recursive: true });
   await fs.writeFile(path.join(root, 'backend', 'publish', 'api.dll'), 'api');
-  await fs.writeFile(path.join(root, '.jw'), JSON.stringify({
+  const config = {
     deployPath: ['backend/publish'], deployFolder: 'api-prod',
     remote: { protocol: 'ssh', remotePath: '/apps', os: 'linux' },
     backup: { folder: 'BKP', format: 'tar.gz' },
-    pm2: { process: 'controles-api' }, postDeployCommands: ['npm i', 'npm run build'],
+    postDeployCommands: ['npm i', 'npm run build'],
     identity: { name: 'Dev' }, manifestFile: 'jw-deploys.json',
-  }));
+  };
+  if (options.withPm2 !== false) config.pm2 = { process: 'controles-api' };
+  await fs.writeFile(path.join(root, '.jw'), JSON.stringify(config));
   await fs.writeFile(path.join(root, '.jwdata', 'state.json'), JSON.stringify({
     lastCommit: 'commit-1', commits: [{
       id: 'commit-1', date: '2026-08-26T12:00:00.000Z', message: 'deploy', pushed: false,
@@ -24,6 +26,29 @@ async function createProject() {
     }],
   }));
   return root;
+}
+
+async function runFirstPushWithoutPm2(root, events) {
+  const client = {
+    execCommand: async (command) => {
+      if (command.includes('npm i')) events.push('npm i');
+      else if (command.includes('npm run build')) events.push('npm run build');
+      else events.push(command);
+      if (command === 'pm2 list') return { code: 0, stdout: 'LISTA' };
+      if (command === 'pm2 jlist') {
+        return { code: 0, stdout: JSON.stringify([{ pm_id: 8, name: 'api', pm2_env: { status: 'stopped' } }]) };
+      }
+      return { code: 0 };
+    },
+    uploadFile: async () => events.push('upload'), deleteFile: async () => true,
+    disconnect: async () => events.push('disconnect'),
+  };
+  return runPush({
+    cwd: root, clientFactory: async () => client,
+    backupCreator: async () => { events.push('backup'); return '/apps/BKP/backup.tar.gz'; },
+    manifestAppender: async () => events.push('manifest'),
+    prompt: async () => ({ pm2Process: 8 }), writeOutput: () => {},
+  });
 }
 
 test('push para o PM2 e envia o conteúdo para a pasta remota escolhida', async () => {
@@ -48,6 +73,22 @@ test('push para o PM2 e envia o conteúdo para a pasta remota escolhida', async 
       'pm2 stop controles-api', 'backup', 'upload /apps/api-prod/api.dll',
       "cd '/apps/api-prod' && npm i", "cd '/apps/api-prod' && npm run build",
       'manifest', 'pm2 start controles-api', 'disconnect',
+    ]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('primeiro push pergunta pelo PM2 somente depois do deploy', async () => {
+  const root = await createProject({ withPm2: false });
+  const events = [];
+  try {
+    await runFirstPushWithoutPm2(root, events);
+    const config = JSON.parse(await fs.readFile(path.join(root, '.jw'), 'utf8'));
+    assert.deepEqual(config.pm2, { process: 8 });
+    assert.deepEqual(events, [
+      'backup', 'upload', 'npm i', 'npm run build', 'pm2 list', 'pm2 jlist',
+      'manifest', 'pm2 start 8', 'disconnect',
     ]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

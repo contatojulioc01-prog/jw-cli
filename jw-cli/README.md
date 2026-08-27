@@ -34,7 +34,7 @@ jw push --dry-run
 jw push
 ```
 
-O `init` solicita protocolo, host, porta, usuário, autenticação, caminho remoto, pasta de destino e opções de backup. Via SSH, ele executa `pm2 list`, mostra a lista completa e permite selecionar um processo existente ou criar outro com `pm2 start`; o ID escolhido é salvo no projeto.
+O `init` solicita protocolo, host, porta, usuário, autenticação, caminho remoto, pasta de destino e opções de backup. No primeiro `jw push` via SSH, o deploy é concluído antes de executar `pm2 list`; depois, o CLI permite selecionar um processo existente ou criar outro com `pm2 start` e salva o ID escolhido no projeto.
 
 ## Comandos
 
@@ -121,7 +121,7 @@ Para FTP, defina `remote.protocol` como `ftp` e normalmente use a porta `21`. Se
 
 `deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O prefixo local é removido e o conteúdo é enviado diretamente para `<remotePath>/<deployFolder>`. Por exemplo, `backend/Controles.API/publish/api.dll`, com `deployFolder` igual a `api-prod`, vira `/var/www/minha-app/api-prod/api.dll`. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Projetos antigos sem `deployFolder` continuam enviando diretamente para `remotePath`.
 
-Quando `pm2.process` está configurado, `jw push` executa `pm2 stop <processo>` antes do backup e `pm2 start <processo>` após concluir o deploy. No `jw init`, esse valor é o ID numérico selecionado na lista do servidor ou retornado após a criação de um novo processo. Se o deploy falhar depois da parada, o CLI tenta iniciar o processo novamente. Esse recurso exige SSH e não é oferecido em configurações FTP.
+No primeiro `jw push` via SSH, se `pm2.process` ainda não existir, o JW conclui o deploy, mostra `pm2 list` e pergunta qual processo deve executar. O ID selecionado ou criado é salvo em `pm2.process`. Nos pushes seguintes, o JW executa `pm2 stop <processo>` antes do backup e `pm2 start <processo>` após concluir o deploy. Se o deploy falhar depois da parada, o CLI tenta iniciar o processo novamente. Esse recurso não é oferecido em configurações FTP.
 
 No fim do `jw init`, o comando pós-deploy predefinido `npm i` é apresentado com as opções `S - Sim` e `N - Não`. A última opção permite digitar um comando específico. Os escolhidos são guardados em `postDeployCommands` e executados na ordem selecionada, dentro de `<remotePath>/<deployFolder>`, depois dos uploads e antes do `pm2 start`. Nenhum comando vem habilitado por padrão. Se um deles falhar, os seguintes não são executados, o deploy falha e o CLI tenta iniciar o PM2 novamente. A lista predefinida fica centralizada em `POST_DEPLOY_COMMANDS`, permitindo adicionar novas opções futuramente sem mudar esse fluxo.
 

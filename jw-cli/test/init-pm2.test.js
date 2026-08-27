@@ -69,22 +69,15 @@ test('parser do PM2 preserva ID, nome e status', () => {
   ]);
 });
 
-test('runInit salva no projeto o ID PM2 selecionado', async () => {
+test('runInit deixa a configuração PM2 para depois do primeiro deploy', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jw-init-pm2-'));
-  const responses = [initAnswers(), { pm2Process: 6 }];
-  const client = {
-    execCommand: async (command) => command === 'pm2 list'
-      ? { code: 0, stdout: 'LISTA' }
-      : { code: 0, stdout: jlist([{ id: 6, name: 'api' }]) },
-    disconnect: async () => {},
-  };
   try {
     await runInit({
-      cwd: root, prompt: async () => responses.shift(),
-      clientFactory: async () => client, writeOutput: () => {},
+      cwd: root, prompt: async () => initAnswers(),
+      connectionTester: async () => {},
     });
     const config = JSON.parse(await fs.readFile(path.join(root, '.jw'), 'utf8'));
-    assert.deepEqual(config.pm2, { process: 6 });
+    assert.equal(config.pm2, undefined);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

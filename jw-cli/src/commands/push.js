@@ -89,6 +89,11 @@ async function runPostDeployCommands(client, config, deployRoot, commands) {
   }
 }
 
+async function loadPrompt() {
+  const inquirerModule = await import('inquirer');
+  return inquirerModule.default.prompt.bind(inquirerModule.default);
+}
+
 function collectPendingChanges(state, deployPaths = ['.']) {
   const pendingCommits = state.commits.filter((commit) => commit.pushed === false);
   if (pendingCommits.length === 0) return { pendingCommits, uploadFiles: [], deleteFiles: [], firstPush: false };
@@ -148,7 +153,8 @@ async function runPush(options = {}) {
   const state = await loadState(cwd);
   const plan = collectPendingChanges(state, getDeployPaths(config));
   const deployRoot = remoteDeployRoot(config);
-  const processCode = pm2Process(config);
+  let processCode = pm2Process(config);
+  const shouldConfigurePm2 = config.remote.protocol === 'ssh' && processCode === null;
   const commands = postDeployCommands(config);
 
   if (plan.pendingCommits.length === 0) {
@@ -169,6 +175,7 @@ async function runPush(options = {}) {
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
     logInfo(`Backup simulado: ${backupFile}`);
     if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 start ${processCode} depois do deploy.`);
+    if (shouldConfigurePm2) logInfo('PM2: após o primeiro deploy, solicitará a seleção ou criação do processo.');
     for (const command of commands) logInfo(`Comando pós-deploy: ${command} (em ${deployRoot})`);
     logInfo(`Arquivos que seriam enviados (${plan.uploadFiles.length}):`);
     for (const filePath of plan.uploadFiles) {
@@ -191,6 +198,7 @@ async function runPush(options = {}) {
   let client;
   let backupFile;
   let pm2Stopped = false;
+  let pm2CreatedDuringPush = false;
   const uploadedFiles = [];
   const deletedFiles = [];
   try {
@@ -214,6 +222,20 @@ async function runPush(options = {}) {
 
     await runPostDeployCommands(client, config, deployRoot, commands);
 
+    if (shouldConfigurePm2) {
+      logSuccess('Deploy dos arquivos concluído. Agora configure o processo PM2.');
+      const prompt = options.prompt || await loadPrompt();
+      const selection = await selectPm2Process(client, prompt, {
+        writeOutput: options.writeOutput,
+        withMetadata: true,
+      });
+      processCode = selection.id;
+      pm2CreatedDuringPush = selection.created;
+      config.pm2 = { process: processCode };
+      await saveConfig(cwd, config);
+      logSuccess(`Processo PM2 salvo no projeto: ${processCode}`);
+    }
+
     const dateValue = options.now ? options.now() : new Date();
     const date = dateValue instanceof Date ? dateValue.toISOString() : new Date(dateValue).toISOString();
     const commitIds = plan.pendingCommits.map((commit) => commit.id);
@@ -236,7 +258,7 @@ async function runPush(options = {}) {
     };
     await saveState(cwd, nextState);
 
-    if (processCode) {
+    if (processCode && !pm2CreatedDuringPush) {
       logInfo(`Iniciando processo PM2: ${processCode}`);
       await runPm2Command(client, 'start', processCode);
       pm2Stopped = false;

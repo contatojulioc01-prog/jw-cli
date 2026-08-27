@@ -85,7 +85,7 @@ cd C:\caminho\do\meu-projeto
 jw init
 ```
 
-O assistente pede protocolo, host, porta, usuário, autenticação, caminho remoto, sistema do servidor, ID ou nome do processo PM2 (via SSH), pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico.
+O assistente pede protocolo, host, porta, usuário, autenticação, caminho remoto, sistema do servidor, pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico. O processo PM2 será escolhido somente depois que o primeiro `jw push` concluir o deploy dos arquivos.
 
 Ele cria:
 
@@ -126,7 +126,7 @@ jw push
 jw log
 ```
 
-No primeiro `push`, todos os arquivos do último snapshot são enviados. Com PM2 configurado, o processo é parado antes do backup e iniciado novamente depois do deploy. Antes dos uploads, é criado um backup como `BKP/backup_20260825_143000.tar.gz`. No fim, o manifest remoto registra ID, data, commits, backup, quantidades, protocolo e responsável.
+No primeiro `push`, todos os arquivos do último snapshot são enviados. Via SSH, depois que os arquivos e comandos pós-deploy terminarem, o JW mostra `pm2 list`, permite selecionar ou criar o processo e salva seu ID no `.jw`. Nos pushes seguintes, esse processo é parado antes do backup e iniciado novamente depois do deploy. Antes dos uploads, é criado um backup como `BKP/backup_20260825_143000.tar.gz`. No fim, o manifest remoto registra ID, data, commits, backup, quantidades, protocolo e responsável.
 
 ## 7. Atualizações seguintes
 
