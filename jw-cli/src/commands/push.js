@@ -270,14 +270,17 @@ async function runPush(options = {}) {
   const deletedFiles = [];
   const progress = options.progress || new ProgressBar('Push');
   try {
+    logInfo(`Conectando ao servidor...`);
     client = await clientFactory(config);
     if (processCode) {
       logInfo(`Parando processo PM2: ${processCode}`);
       await runPm2Command(client, 'stop', processCode);
       pm2Stopped = true;
     }
+    logInfo('Criando backup de segurança no servidor...');
     backupFile = await backupCreator(client, config);
     const totalFiles = plan.uploadFiles.length + plan.deleteFiles.length;
+    logInfo('Iniciando transferência de arquivos...');
     progress.start(totalFiles);
 
     for (const filePath of plan.uploadFiles) {
@@ -293,6 +296,7 @@ async function runPush(options = {}) {
     }
     progress.finish();
 
+    if (commands.length > 0) logInfo('Executando comandos pós-deploy...');
     await runPostDeployCommands(client, config, deployRoot, commands);
 
     if (shouldCreatePm2) {
@@ -326,6 +330,8 @@ async function runPush(options = {}) {
     const dateValue = options.now ? options.now() : new Date();
     const date = dateValue instanceof Date ? dateValue.toISOString() : new Date(dateValue).toISOString();
     const commitIds = plan.pendingCommits.map((commit) => commit.id);
+    
+    logInfo('Atualizando manifesto remoto e estado local...');
     await manifestAppender(client, config, {
       id: options.uuid ? options.uuid() : randomUUID(),
       date,

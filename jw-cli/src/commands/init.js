@@ -91,9 +91,18 @@ function selectedPostDeployCommands(answers) {
   return commands;
 }
 
+function buildRemotePathQuestions(servers) {
+  return servers.map((server, index) => ({
+    type: 'input',
+    name: `remotePath_${index}`,
+    message: `Caminho remoto de publicação em ${server.name}:`,
+    validate: required,
+    filter: (value) => String(value).trim(),
+  }));
+}
+
 function buildQuestions(server = { protocol: 'ssh' }) {
   return [
-    { type: 'input', name: 'remotePath', message: 'Caminho remoto de publicação:', validate: required, filter: (value) => String(value).trim() },
     { type: 'input', name: 'backupFolder', message: 'Nome da pasta de backup:', default: 'BKP', validate: required, filter: (value) => String(value).trim() },
     { type: 'list', name: 'backupFormat', message: 'Formato do backup:', choices: ['zip', 'tar.gz'], default: 'tar.gz' },
     { type: 'input', name: 'manifestFile', message: 'Nome do arquivo de manifest:', default: 'jw-deploys.json', validate: required, filter: (value) => String(value).trim() },
@@ -113,14 +122,18 @@ function buildQuestions(server = { protocol: 'ssh' }) {
   ];
 }
 
-function buildConfig(answers, selectedServers) {
+function buildConfig(answers, selectedServers, remotePaths = {}) {
   const serverList = Array.isArray(selectedServers)
     ? selectedServers : (selectedServers ? [selectedServers] : []);
   const selectedServer = serverList[0];
   let remote;
   if (selectedServer) {
     const { name, ...credentials } = selectedServer;
-    remote = { ...credentials, remotePath: answers.remotePath, os: selectedServer.os };
+    remote = {
+      ...credentials,
+      remotePath: remotePaths[selectedServer.name] || answers.remotePath,
+      os: selectedServer.os,
+    };
   } else {
     const auth = answers.protocol === 'ssh' && answers.authType === 'key'
       ? { type: 'key', keyPath: answers.keyPath }
@@ -140,6 +153,12 @@ function buildConfig(answers, selectedServers) {
     identity: { name: answers.identityName || os.userInfo().username },
   };
   if (serverList.length > 0) config.servers = serverList.map((server) => server.name);
+  if (serverList.length > 0) {
+    config.remoteByServer = Object.fromEntries(serverList.map((server) => [
+      server.name,
+      { remotePath: remotePaths[server.name] || answers.remotePath },
+    ]));
+  }
   if (remote.protocol === 'ssh' && answers.pm2Process !== undefined) {
     config.pm2ByServer = { [selectedServer.name]: { process: answers.pm2Process } };
   }
@@ -338,9 +357,14 @@ async function runInit(options = {}) {
   if (missingOs.length > 0) {
     throw new Error(`Servidor(es) sem sistema operacional: ${missingOs.join(', ')}. Execute jw config e edite esses servidores.`);
   }
+  const remotePathAnswers = await prompt(buildRemotePathQuestions(selectedServers));
+  const remotePaths = Object.fromEntries(selectedServers.map((server, index) => [
+    server.name,
+    remotePathAnswers[`remotePath_${index}`],
+  ]));
   const questionProtocol = selectedServers.every((server) => server.protocol === 'ssh') ? 'ssh' : 'ftp';
   const answers = await prompt(buildQuestions({ protocol: questionProtocol }));
-  const config = buildConfig(answers, selectedServers);
+  const config = buildConfig(answers, selectedServers, remotePaths);
   const connections = [];
   config.pm2ByServer = {};
   for (const server of selectedServers) {
@@ -348,7 +372,7 @@ async function runInit(options = {}) {
     const serverConfig = {
       ...config,
       server: name,
-      remote: { ...credentials, remotePath: answers.remotePath, os: server.os },
+      remote: { ...credentials, remotePath: remotePaths[server.name], os: server.os },
     };
     if (server.protocol !== 'ssh') {
       logInfo(`Testando conexão com ${server.name}...`);
@@ -410,6 +434,7 @@ module.exports = command;
 module.exports.runInit = runInit;
 module.exports.buildConfig = buildConfig;
 module.exports.buildQuestions = buildQuestions;
+module.exports.buildRemotePathQuestions = buildRemotePathQuestions;
 module.exports.DEFAULT_IGNORE = DEFAULT_IGNORE;
 module.exports.DEFAULT_STATE = DEFAULT_STATE;
 module.exports.POST_DEPLOY_COMMANDS = POST_DEPLOY_COMMANDS;

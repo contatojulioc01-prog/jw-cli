@@ -35,7 +35,7 @@ jw push --dry-run
 jw push
 ```
 
-O `jw config` cadastra ou edita servidores globais em `%APPDATA%\jw\config.json`, incluindo o sistema operacional de cada servidor. É possível manter vários servidores nesse arquivo. O `jw init` mostra uma lista para marcar um ou mais servidores e continua com caminho remoto, pasta de destino e opções de backup. Para cada servidor SSH, ele mostra `pm2 list` e permite selecionar um processo existente ou configurar um novo. A opção de novo processo salva os argumentos de `pm2 start` no `.jw`, mas não inicia o PM2 durante o init. Quando a pasta publicada contém `ecosystem.config.js`, `ecosystem.config.cjs` ou uma aplicação .NET com `.runtimeconfig.json`, o comando correto é sugerido automaticamente.
+O `jw config` cadastra ou edita servidores globais em `%APPDATA%\jw\config.json`, incluindo o sistema operacional de cada servidor. É possível manter vários servidores nesse arquivo. O `jw init` mostra uma lista para marcar um ou mais servidores, solicita um caminho remoto próprio para cada servidor marcado e continua com pasta de destino e opções de backup. Para cada servidor SSH, ele mostra `pm2 list` e permite selecionar um processo existente ou configurar um novo. A opção de novo processo salva os argumentos de `pm2 start` no `.jw`, mas não inicia o PM2 durante o init. Quando a pasta publicada contém `ecosystem.config.js`, `ecosystem.config.cjs` ou uma aplicação .NET com `.runtimeconfig.json`, o comando correto é sugerido automaticamente.
 
 ## Comandos
 
@@ -66,6 +66,7 @@ Valores de `config set` que sejam JSON são convertidos para o tipo corresponden
 ```bash
 jw config set deployPath '["api/publish","web/publish"]'
 jw config set deployFolder api-prod
+jw config set remoteByServer.produção.remotePath /var/www/minha-app
 jw config set pm2ByServer.produção.process 0
 jw config set postDeployCommands '["npm i","npm run build"]'
 jw config set backup.format '"zip"'
@@ -91,9 +92,13 @@ Exemplo de configuração de projeto:
     "backend/Controles.API/publish"
   ],
   "deployFolder": "api-prod",
-  "remote": {
-    "remotePath": "/var/www/minha-app",
-    "os": "linux"
+  "remoteByServer": {
+    "produção": {
+      "remotePath": "/var/www/minha-app"
+    },
+    "homologação": {
+      "remotePath": "/var/www/minha-app-hml"
+    }
   },
   "backup": {
     "folder": "BKP",
@@ -139,7 +144,7 @@ As credenciais ficam fora do projeto, em `%APPDATA%\jw\config.json`:
 
 O mesmo arquivo pode conter vários servidores SSH ou FTP. Proteja suas permissões e não compartilhe seu conteúdo. O comando `jw config list` e a exibição do projeto usam `********` no lugar da senha.
 
-`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O prefixo local é removido e o conteúdo é enviado diretamente para `<remotePath>/<deployFolder>`. Por exemplo, `backend/Controles.API/publish/api.dll`, com `deployFolder` igual a `api-prod`, vira `/var/www/minha-app/api-prod/api.dll`. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Projetos antigos sem `deployFolder` continuam enviando diretamente para `remotePath`.
+`deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O prefixo local é removido e o conteúdo é enviado para `<remoteByServer[servidor].remotePath>/<deployFolder>`. Por exemplo, `backend/Controles.API/publish/api.dll`, com `deployFolder` igual a `api-prod`, vira `/var/www/minha-app/api-prod/api.dll`. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Projetos antigos sem `deployFolder` continuam enviando diretamente para `remotePath`.
 
 O `jw push` pergunta qual dos servidores selecionados receberá o deploy. Os commits enviados e o último snapshot são controlados separadamente por servidor, portanto produção e homologação podem ser atualizados em momentos diferentes.
 

@@ -113,7 +113,10 @@ test('projeto resolve credenciais e PM2 do servidor solicitado', async () => {
     await saveConfig(root, {
       servers: ['produção', 'homologação'],
       deployPath: ['.'],
-      remote: { remotePath: '/apps', os: 'linux' },
+      remoteByServer: {
+        produção: { remotePath: '/apps/prod' },
+        homologação: { remotePath: '/apps/hml' },
+      },
       pm2ByServer: {
         produção: { process: 1 },
         homologação: { process: 5 },
@@ -125,6 +128,7 @@ test('projeto resolve credenciais e PM2 do servidor solicitado', async () => {
     });
     assert.equal(config.server, 'homologação');
     assert.equal(config.remote.host, 'hml.local');
+    assert.equal(config.remote.remotePath, '/apps/hml');
     assert.deepEqual(config.pm2, { process: 5 });
   } finally {
     await fs.rm(root, { recursive: true, force: true });

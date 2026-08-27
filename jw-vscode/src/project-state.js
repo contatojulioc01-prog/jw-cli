@@ -48,11 +48,22 @@ function readProjectState(rootPath, env = process.env) {
       configError: config.__error,
     };
   }
-  const destination = config.remote && config.remote.remotePath
-    ? [config.remote.remotePath, config.deployFolder].filter(Boolean).join('/')
-    : 'Não definido';
   const serverNames = Array.isArray(config.servers) && config.servers.length
     ? config.servers : (config.server ? [config.server] : []);
+  const normalizeDestination = (value) => value.replace(/\\/g, '/').replace(/\/+/g, '/');
+  const destinations = serverNames.map((name) => {
+    const serverRemote = config.remoteByServer && config.remoteByServer[name];
+    const remotePath = serverRemote && serverRemote.remotePath
+      || config.remote && config.remote.remotePath;
+    const destination = remotePath
+      ? normalizeDestination([remotePath, config.deployFolder].filter(Boolean).join('/'))
+      : 'Não definido';
+    return serverNames.length > 1 ? `${name}: ${destination}` : destination;
+  });
+  const destination = destinations.join(' · ')
+    || (config.remote && config.remote.remotePath
+      ? normalizeDestination([config.remote.remotePath, config.deployFolder].filter(Boolean).join('/'))
+      : 'Não definido');
   const globalServers = Array.isArray(globals.servers) ? globals.servers : [];
   const systems = serverNames.map((name) => {
     const server = globalServers.find((item) => item.name.toLowerCase() === name.toLowerCase());
@@ -66,7 +77,7 @@ function readProjectState(rootPath, env = process.env) {
     initialized: true,
     server: serverNames.join(', ') || (config.remote && config.remote.host) || 'Configuração antiga',
     servers: serverNames,
-    destination: destination.replace(/\\/g, '/').replace(/\/+/g, '/'),
+    destination,
     os: systems.join(' · ') || config.remote && config.remote.os || 'Não definido',
     protocol: config.remote && config.remote.protocol,
     pm2: pm2Entries.join(' · '),

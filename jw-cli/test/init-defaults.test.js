@@ -1,12 +1,15 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { buildConfig, buildQuestions, POST_DEPLOY_COMMANDS } = require('../src/commands/init');
+const {
+  buildConfig, buildQuestions, buildRemotePathQuestions, POST_DEPLOY_COMMANDS,
+} = require('../src/commands/init');
 
 test('init usa servidor global e não pergunta credenciais novamente', () => {
   const questions = buildQuestions({ protocol: 'ssh' });
   for (const name of ['protocol', 'host', 'port', 'user', 'authType', 'password', 'keyPath', 'os']) {
     assert.equal(questions.some((question) => question.name === name), false);
   }
+  assert.equal(questions.some((question) => question.name === 'remotePath'), false);
   assert.equal(questions.find((question) => question.name === 'backupFormat').default, 'tar.gz');
   assert.equal(questions.find((question) => question.name === 'deployFolder').default, 'publish');
   assert.equal(questions.find((question) => question.name === 'hasCustomPostDeployCommand').choices[0].name, 'S - Sim');
@@ -14,6 +17,13 @@ test('init usa servidor global e não pergunta credenciais novamente', () => {
   for (const { name } of POST_DEPLOY_COMMANDS) {
     assert.ok(questions.some((question) => question.name === name));
   }
+});
+
+test('init cria um campo de caminho remoto para cada servidor marcado', () => {
+  const questions = buildRemotePathQuestions([{ name: 'produção' }, { name: 'homologação' }]);
+  assert.deepEqual(questions.map((question) => question.name), ['remotePath_0', 'remotePath_1']);
+  assert.match(questions[0].message, /produção/);
+  assert.match(questions[1].message, /homologação/);
 });
 
 test('init salva pasta de destino e processo PM2', () => {
@@ -30,6 +40,7 @@ test('init salva pasta de destino e processo PM2', () => {
   }, server);
 
   assert.deepEqual(config.servers, ['produção']);
+  assert.deepEqual(config.remoteByServer, { produção: { remotePath: '/app' } });
   assert.equal(config.remote.host, 'server');
   assert.equal(config.remote.os, 'windows');
   assert.equal(config.deployFolder, 'api-prod');

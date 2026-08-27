@@ -4,7 +4,9 @@ const { findServer, loadServerConfig } = require('./server-config');
 
 function projectConfigForSave(config) {
   const stored = JSON.parse(JSON.stringify(config));
-  if ((stored.server || Array.isArray(stored.servers)) && stored.remote) {
+  if (Array.isArray(stored.servers) && stored.remoteByServer) {
+    delete stored.remote;
+  } else if ((stored.server || Array.isArray(stored.servers)) && stored.remote) {
     stored.remote = {
       remotePath: stored.remote.remotePath,
       os: stored.remote.os,
@@ -38,11 +40,12 @@ async function resolveServer(config, options = {}) {
     throw new Error(`Servidor global não encontrado: ${selected}. Execute jw config para cadastrá-lo.`);
   }
   const { name, ...credentials } = server;
+  const selectedRemote = config.remoteByServer && config.remoteByServer[selected];
   return {
     ...config,
     server: server.name,
     servers: serverNames,
-    remote: { ...(config.remote || {}), ...credentials },
+    remote: { ...(config.remote || {}), ...(selectedRemote || {}), ...credentials },
     pm2: config.pm2ByServer && config.pm2ByServer[selected] || config.pm2,
   };
 }

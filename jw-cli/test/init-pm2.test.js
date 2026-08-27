@@ -137,7 +137,8 @@ test('runInit salva novo PM2 como pendente sem executá-lo', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jw-init-pm2-'));
   const commands = [];
   const responses = [
-    { serverNames: ['produção'] }, initAnswers(), { pm2Process: ADD_PM2_PROCESS },
+    { serverNames: ['produção'] }, { remotePath_0: '/apps' },
+    initAnswers(), { pm2Process: ADD_PM2_PROCESS },
     { pm2StartArguments: 'app.js --name api' },
   ];
   const globalConfig = { servers: [{
@@ -163,7 +164,10 @@ test('runInit salva novo PM2 como pendente sem executá-lo', async () => {
       produção: { startArguments: 'app.js --name api' },
     });
     assert.deepEqual(config.servers, ['produção']);
-    assert.deepEqual(config.remote, { remotePath: '/apps', os: 'linux' });
+    assert.equal(config.remote, undefined);
+    assert.deepEqual(config.remoteByServer, {
+      produção: { remotePath: '/apps' },
+    });
     assert.deepEqual(commands, ['pm2 list', 'pm2 jlist']);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
@@ -174,6 +178,7 @@ test('runInit permite marcar vários servidores e salva um PM2 para cada um', as
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jw-init-multi-'));
   const responses = [
     { serverNames: ['produção', 'homologação'] },
+    { remotePath_0: '/apps/prod', remotePath_1: '/apps/hml' },
     initAnswers(),
     { pm2Process: 2 },
     { pm2Process: ADD_PM2_PROCESS },
@@ -211,6 +216,10 @@ test('runInit permite marcar vários servidores e salva um PM2 para cada um', as
     });
     const config = JSON.parse(await fs.readFile(path.join(root, '.jw'), 'utf8'));
     assert.deepEqual(config.servers, ['produção', 'homologação']);
+    assert.deepEqual(config.remoteByServer, {
+      produção: { remotePath: '/apps/prod' },
+      homologação: { remotePath: '/apps/hml' },
+    });
     assert.deepEqual(config.pm2ByServer, {
       produção: { process: 2 },
       homologação: { startArguments: 'dotnet --name Worker -- Worker.dll' },

@@ -4,7 +4,7 @@ Uma interface visual e guiada para o JW CLI. A extensão mantém o fluxo conheci
 
 ## O que aparece na barra lateral
 
-- servidores selecionados e pasta de destino do projeto;
+- servidores selecionados e a pasta de destino própria de cada servidor;
 - sistema operacional e processo PM2 de cada servidor;
 - quantidade de commits pendentes;
 - fluxo numerado: alterações, comparação, commit, simulação e deploy;
@@ -27,7 +27,7 @@ Na barra lateral:
 1. clique em **Configurar servidores** e informe também o sistema operacional;
 2. conclua o assistente no terminal;
 3. clique em **Inicializar projeto**;
-4. selecione o servidor e conclua as opções do projeto;
+4. marque um ou mais servidores, informe o caminho remoto de cada um e conclua as opções do projeto;
 5. siga o fluxo numerado e escolha o servidor de destino antes de cada deploy.
 
 É possível marcar um ou vários servidores no init. Os commits pendentes são controlados por servidor, permitindo publicar em produção e homologação em momentos diferentes.

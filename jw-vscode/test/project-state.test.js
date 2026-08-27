@@ -54,6 +54,39 @@ test('readProjectState reconhece projeto ainda não inicializado', () => {
   assert.equal(state.initialized, false);
 });
 
+test('readProjectState mostra o caminho remoto de cada servidor selecionado', () => {
+  const root = temporaryDirectory('jw-vscode-multi-project-');
+  const global = temporaryDirectory('jw-vscode-multi-global-');
+  fs.mkdirSync(path.join(root, '.jwdata'));
+  fs.writeFileSync(path.join(root, '.jw'), JSON.stringify({
+    servers: ['produção', 'homologação'],
+    deployFolder: 'api',
+    remoteByServer: {
+      produção: { remotePath: '/apps/prod' },
+      homologação: { remotePath: '/apps/hml' },
+    },
+    pm2ByServer: {
+      produção: { process: 7 },
+      homologação: { startArguments: 'dotnet --name Api -- Api.dll' },
+    },
+  }));
+  fs.writeFileSync(path.join(root, '.jwdata', 'state.json'), JSON.stringify({ commits: [] }));
+  fs.writeFileSync(path.join(global, 'config.json'), JSON.stringify({
+    version: 1,
+    servers: [
+      { name: 'produção', os: 'linux' },
+      { name: 'homologação', os: 'linux' },
+    ],
+  }));
+
+  const state = readProjectState(root, { JW_CONFIG_HOME: global });
+  assert.equal(state.server, 'produção, homologação');
+  assert.equal(state.destination, 'produção: /apps/prod/api · homologação: /apps/hml/api');
+  assert.equal(state.os, 'produção: linux · homologação: linux');
+  assert.equal(state.pm2,
+    'produção: Processo 7 · homologação: Será criado no primeiro deploy');
+});
+
 test('helpers descrevem PM2, commits e caminhos globais', () => {
   assert.equal(describePm2({ startArguments: 'ecosystem.config.js' }), 'Será criado no primeiro deploy');
   assert.equal(describePm2(), 'Não configurado');

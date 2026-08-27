@@ -88,7 +88,7 @@ jw init
 
 Na primeira utilização, `jw config` cadastra um servidor global com nome, protocolo, host, porta, usuário, sistema operacional e autenticação. Os servidores são mantidos em `%APPDATA%\jw\config.json`, e o comando pode ser executado novamente para adicionar outro ou editar um existente.
 
-O `jw init` mostra uma lista para marcar um ou mais servidores cadastrados. Depois, continua solicitando caminho remoto, pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico. Para cada servidor SSH selecionado, também mostra `pm2 list`: um processo existente pode ser escolhido ou um novo pode ser configurado sem ser iniciado durante o init. Arquivos `ecosystem.config.js`, `ecosystem.config.cjs` e aplicações .NET identificadas pelo `.runtimeconfig.json` são sugeridos automaticamente.
+O `jw init` mostra uma lista para marcar um ou mais servidores cadastrados. Depois, solicita um caminho remoto para cada servidor marcado e continua com pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico. Para cada servidor SSH selecionado, também mostra `pm2 list`: um processo existente pode ser escolhido ou um novo pode ser configurado sem ser iniciado durante o init. Arquivos `ecosystem.config.js`, `ecosystem.config.cjs` e aplicações .NET identificadas pelo `.runtimeconfig.json` são sugeridos automaticamente.
 
 Ele cria:
 
@@ -202,7 +202,7 @@ Mostra a configuração resolvida do projeto atual, combinando a referência sal
 Altera uma chave por caminho com pontos:
 
 ```powershell
-jw config set remote.remotePath C:\inetpub\wwwroot\app
+jw config set remoteByServer.produção.remotePath C:\inetpub\wwwroot\app
 jw config set deployPath '["api/publish","web/publish"]'
 jw config set backup.folder BKP
 jw config set backup.format tar.gz
@@ -261,7 +261,7 @@ jw --verbose push
 | `servers` | Servidores marcados no `jw init`. | `["produção", "homologação"]` |
 | `deployPath` | Pastas locais incluídas no deploy. | `["api/publish", "web/publish"]` |
 | `deployFolder` | Pasta de destino acrescentada ao caminho remoto. | `api-prod` |
-| `remote.remotePath` | Raiz da aplicação no servidor. | `/var/www/app` |
+| `remoteByServer.<nome>.remotePath` | Raiz da aplicação em cada servidor selecionado. | `{"produção":{"remotePath":"/var/www/app"}}` |
 | `remote.os` | Sistema remoto. | `linux` ou `windows` |
 | `pm2ByServer` | Processo existente ou comando pendente de cada servidor SSH. | `{"produção":{"process":0}}` |
 | `postDeployCommands` | Comandos SSH executados em ordem na pasta de destino. | `["npm i", "npm run build"]` |

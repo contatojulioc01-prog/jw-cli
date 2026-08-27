@@ -183,7 +183,10 @@ test('push pergunta o destino e controla commits separadamente por servidor', as
   await fs.writeFile(path.join(root, '.jw'), JSON.stringify({
     servers: ['produção', 'homologação'],
     deployPath: ['publish'], deployFolder: 'api',
-    remote: { remotePath: '/apps', os: 'linux' },
+    remoteByServer: {
+      produção: { remotePath: '/apps/prod' },
+      homologação: { remotePath: '/apps/hml' },
+    },
     backup: { folder: 'BKP', format: 'tar.gz' },
     manifestFile: 'jw-deploys.json',
     pm2ByServer: {
@@ -214,7 +217,7 @@ test('push pergunta o destino e controla commits separadamente por servidor', as
       commands.push(`${config.server}: ${command}`);
       return { code: 0 };
     },
-    uploadFile: async () => {},
+    uploadFile: async (_local, remote) => commands.push(`${config.server}: upload ${remote}`),
     deleteFile: async () => {},
     disconnect: async () => {},
   });
@@ -245,6 +248,8 @@ test('push pergunta o destino e controla commits separadamente por servidor', as
     assert.ok(state.lastPushes.homologação);
     assert.ok(commands.includes('produção: pm2 stop 1'));
     assert.ok(commands.includes('homologação: pm2 stop 5'));
+    assert.ok(commands.includes('produção: upload /apps/prod/api/api.dll'));
+    assert.ok(commands.includes('homologação: upload /apps/hml/api/api.dll'));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
