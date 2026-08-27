@@ -3,12 +3,13 @@ const os = require('os');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
+const { selectPm2Process } = require('./init');
 const { createBackup, formatTimestamp, joinRemote, powerShellQuote, shellQuote } = require('../lib/backup');
 const { getDeployPaths, projectSnapshot } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { appendDeploy } = require('../lib/manifest');
-const { loadConfig } = require('../lib/project-config');
+const { loadConfig, saveConfig } = require('../lib/project-config');
 const { loadState, saveState } = require('../lib/project-state');
 const { getRemoteClient } = require('../lib/remote');
 

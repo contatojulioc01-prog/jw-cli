@@ -15,6 +15,7 @@ const YES_NO_CHOICES = [
   { name: 'S - Sim', value: true },
   { name: 'N - Não', value: false },
 ];
+const ADD_PM2_PROCESS = '__add_pm2_process__';
 
 function required(value) {
   return String(value || '').trim() ? true : 'Este campo é obrigatório.';
@@ -29,6 +30,13 @@ function validPm2Process(value) {
   return /^[A-Za-z0-9._:-]+$/.test(String(value || '').trim())
     ? true
     : 'Informe o ID ou nome do processo PM2 sem espaços.';
+}
+
+function validPm2StartArguments(value) {
+  const command = String(value || '').trim();
+  return command && !/[\r\n]/.test(command)
+    ? true
+    : 'Informe os argumentos do comando pm2 start em uma única linha.';
 }
 
 function validDeployFolder(value) {
@@ -91,11 +99,6 @@ function buildQuestions() {
     },
     { type: 'input', name: 'remotePath', message: 'Caminho remoto de publicação:', validate: required, filter: (value) => String(value).trim() },
     { type: 'list', name: 'os', message: 'Sistema operacional do servidor:', choices: ['linux', 'windows'], default: 'linux' },
-    {
-      type: 'input', name: 'pm2Process', message: 'ID ou nome do processo no PM2:',
-      validate: validPm2Process, filter: (value) => String(value).trim(),
-      when: (answers) => answers.protocol === 'ssh',
-    },
     { type: 'input', name: 'backupFolder', message: 'Nome da pasta de backup:', default: 'BKP', validate: required, filter: (value) => String(value).trim() },
     { type: 'list', name: 'backupFormat', message: 'Formato do backup:', choices: ['zip', 'tar.gz'], default: 'tar.gz' },
     { type: 'input', name: 'manifestFile', message: 'Nome do arquivo de manifest:', default: 'jw-deploys.json', validate: required, filter: (value) => String(value).trim() },
@@ -136,8 +139,95 @@ function buildConfig(answers) {
     manifestFile: answers.manifestFile,
     identity: { name: answers.identityName || os.userInfo().username },
   };
-  if (answers.protocol === 'ssh') config.pm2 = { process: answers.pm2Process };
+  if (answers.protocol === 'ssh' && answers.pm2Process !== undefined) {
+    config.pm2 = { process: answers.pm2Process };
+  }
   return config;
+}
+
+function parsePm2Processes(stdout) {
+  let processes;
+  try {
+    processes = JSON.parse(String(stdout || '').trim());
+  } catch {
+    throw new Error('O PM2 retornou uma lista de processos inválida.');
+  }
+  if (!Array.isArray(processes)) throw new Error('O PM2 retornou uma lista de processos inválida.');
+  return processes
+    .filter((process) => Number.isInteger(process && process.pm_id))
+    .map((process) => ({
+      id: process.pm_id,
+      name: String(process.name || '(sem nome)'),
+      status: String(process.pm2_env && process.pm2_env.status || 'desconhecido'),
+    }))
+    .sort((left, right) => left.id - right.id);
+}
+
+async function execPm2(client, command) {
+  const result = await client.execCommand(command);
+  if (!result || result.code !== 0) {
+    const details = result && String(result.stderr || result.stdout || '').trim();
+    throw new Error(`Falha ao executar ${command}${details ? `: ${details}` : '.'}`);
+  }
+  return result;
+}
+
+async function readPm2Processes(client) {
+  return parsePm2Processes((await execPm2(client, 'pm2 jlist')).stdout);
+}
+
+function pm2Choices(processes, includeAdd = true) {
+  const choices = processes.map((process) => ({
+    name: `${process.id} - ${process.name} [${process.status}]`,
+    value: process.id,
+  }));
+  if (includeAdd) choices.push({ name: '+ Adicionar um novo processo PM2', value: ADD_PM2_PROCESS });
+  return choices;
+}
+
+async function selectPm2Process(client, prompt, options = {}) {
+  const writeOutput = options.writeOutput || ((output) => console.log(output));
+  const listResult = await execPm2(client, 'pm2 list');
+  writeOutput(String(listResult.stdout || '').trimEnd());
+  const previousProcesses = await readPm2Processes(client);
+  const { pm2Process } = await prompt([{
+    type: 'list', name: 'pm2Process',
+    message: 'Qual processo PM2 este projeto deve executar?',
+    choices: pm2Choices(previousProcesses),
+  }]);
+  if (pm2Process !== ADD_PM2_PROCESS) {
+    const id = Number(pm2Process);
+    return options.withMetadata ? { id, created: false } : id;
+  }
+  const id = await createPm2Process(client, prompt, previousProcesses);
+  return options.withMetadata ? { id, created: true } : id;
+}
+
+async function createPm2Process(client, prompt, previousProcesses) {
+  const answer = await prompt([{
+    type: 'input', name: 'pm2StartArguments',
+    message: 'Argumentos para pm2 start:',
+    validate: validPm2StartArguments,
+    filter: (value) => String(value).trim(),
+  }]);
+  await execPm2(client, 'pm2 start ' + answer.pm2StartArguments);
+  return findCreatedPm2Process(client, prompt, previousProcesses);
+}
+
+async function findCreatedPm2Process(client, prompt, previousProcesses) {
+  const currentProcesses = await readPm2Processes(client);
+  const previousIds = new Set(previousProcesses.map((process) => process.id));
+  const created = currentProcesses.filter((process) => !previousIds.has(process.id));
+  if (created.length === 0) {
+    throw new Error('O comando foi executado, mas o PM2 não informou um novo processo.');
+  }
+  if (created.length === 1) return created[0].id;
+  const answer = await prompt([{
+    type: 'list', name: 'createdPm2Process',
+    message: 'Qual dos novos processos pertence a este projeto?',
+    choices: pm2Choices(created, false),
+  }]);
+  return Number(answer.createdPm2Process);
 }
 
 async function loadPrompt() {
@@ -165,7 +255,8 @@ async function runInit(options = {}) {
     if (error.code !== 'ENOENT') throw error;
   }
 
-  const config = buildConfig(await prompt(buildQuestions()));
+  const answers = await prompt(buildQuestions());
+  const config = buildConfig(answers);
   const dataDirectory = path.join(cwd, '.jwdata');
   await fs.mkdir(dataDirectory, { recursive: true });
   await Promise.all([
@@ -210,3 +301,12 @@ module.exports.buildPostDeployQuestions = buildPostDeployQuestions;
 module.exports.selectedPostDeployCommands = selectedPostDeployCommands;
 module.exports.validDeployFolder = validDeployFolder;
 module.exports.validPm2Process = validPm2Process;
+module.exports.validPm2StartArguments = validPm2StartArguments;
+module.exports.ADD_PM2_PROCESS = ADD_PM2_PROCESS;
+module.exports.createPm2Process = createPm2Process;
+module.exports.execPm2 = execPm2;
+module.exports.findCreatedPm2Process = findCreatedPm2Process;
+module.exports.parsePm2Processes = parsePm2Processes;
+module.exports.pm2Choices = pm2Choices;
+module.exports.readPm2Processes = readPm2Processes;
+module.exports.selectPm2Process = selectPm2Process;
