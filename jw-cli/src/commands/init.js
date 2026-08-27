@@ -5,6 +5,9 @@ const { Command } = require('commander');
 const { parseDeployPaths } = require('../lib/deploy-paths');
 const { logSuccess, logWarn, logInfo } = require('../lib/logger');
 const { testRemoteConnection } = require('../lib/remote-connection');
+const { getRemoteClient } = require('../lib/remote');
+const { saveConfig } = require('../lib/project-config');
+const { findServer, loadServerConfig } = require('../lib/server-config');
 
 const DEFAULT_IGNORE = ['node_modules/', '.jw', '.jwdata/', '.env', '*.log', ''].join('\n');
 const DEFAULT_STATE = { lastCommit: null, commits: [] };
@@ -21,11 +24,6 @@ function required(value) {
   return String(value || '').trim() ? true : 'Este campo é obrigatório.';
 }
 
-function validPort(value) {
-  const port = Number(value);
-  return Number.isInteger(port) && port >= 1 && port <= 65535 ? true : 'Informe uma porta entre 1 e 65535.';
-}
-
 function validPm2Process(value) {
   return /^[A-Za-z0-9._:-]+$/.test(String(value || '').trim())
     ? true
@@ -39,6 +37,21 @@ function validPm2StartArguments(value) {
     : 'Informe os argumentos do comando pm2 start em uma única linha.';
 }
 
+function pm2NameFromDll(dllPath) {
+  return path.posix.basename(String(dllPath).replace(/\\/g, '/'), '.dll')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'dotnet-app';
+}
+
+function normalizePm2StartArguments(value, remoteOs = 'linux') {
+  const command = String(value || '').trim();
+  if (remoteOs !== 'linux' || /\s--\s/.test(command)) return command;
+  const match = command.match(/^(?:dotnet\s+)?([^\s"']+\.dll)$/i);
+  if (!match) return command;
+  const dllPath = match[1];
+  return `dotnet --name ${pm2NameFromDll(dllPath)} -- ${dllPath}`;
+}
+
 function validDeployFolder(value) {
   const folder = String(value || '').trim();
   return folder && folder !== '.' && folder !== '..' && !/[\\/:*?"<>|]/.test(folder)
@@ -46,23 +59,24 @@ function validDeployFolder(value) {
     : 'Informe apenas o nome da pasta remota, sem barras ou caracteres especiais.';
 }
 
-function buildPostDeployQuestions() {
+function buildPostDeployQuestions(protocol) {
+  const isSsh = (answers) => (protocol || answers.protocol) === 'ssh';
   return [
     ...POST_DEPLOY_COMMANDS.map(({ name, command }) => ({
       type: 'list', name, message: `Executar "${command}" após o deploy?`,
       choices: YES_NO_CHOICES, default: false,
-      when: (answers) => answers.protocol === 'ssh',
+      when: isSsh,
     })),
     {
       type: 'list', name: 'hasCustomPostDeployCommand',
       message: 'Deseja executar algum comando específico após o deploy?',
       choices: YES_NO_CHOICES, default: false,
-      when: (answers) => answers.protocol === 'ssh',
+      when: isSsh,
     },
     {
       type: 'input', name: 'customPostDeployCommand', message: 'Comando específico:',
       validate: required, filter: (value) => String(value).trim(),
-      when: (answers) => answers.protocol === 'ssh' && answers.hasCustomPostDeployCommand === true,
+      when: (answers) => isSsh(answers) && answers.hasCustomPostDeployCommand === true,
     },
   ];
 }
@@ -77,28 +91,9 @@ function selectedPostDeployCommands(answers) {
   return commands;
 }
 
-function buildQuestions() {
+function buildQuestions(server = { protocol: 'ssh' }) {
   return [
-    { type: 'list', name: 'protocol', message: 'Protocolo de conexão:', choices: ['ssh', 'ftp'], default: 'ssh' },
-    { type: 'input', name: 'host', message: 'Host remoto:', validate: required, filter: (value) => String(value).trim() },
-    { type: 'input', name: 'port', message: 'Porta:', default: (answers) => (answers.protocol === 'ssh' ? 22 : 21), validate: validPort, filter: (value) => Number(value) },
-    { type: 'input', name: 'user', message: 'Usuário:', validate: required, filter: (value) => String(value).trim() },
-    {
-      type: 'list', name: 'authType', message: 'Tipo de autenticação SSH:',
-      choices: [{ name: 'Chave privada', value: 'key' }, { name: 'Senha', value: 'password' }],
-      default: 'password', when: (answers) => answers.protocol === 'ssh',
-    },
-    {
-      type: 'input', name: 'keyPath', message: 'Caminho da chave privada:', default: '~/.ssh/id_rsa',
-      validate: required, filter: (value) => String(value).trim(),
-      when: (answers) => answers.protocol === 'ssh' && answers.authType === 'key',
-    },
-    {
-      type: 'password', name: 'password', message: 'Senha:', mask: '*', validate: required,
-      when: (answers) => answers.protocol === 'ftp' || answers.authType === 'password',
-    },
     { type: 'input', name: 'remotePath', message: 'Caminho remoto de publicação:', validate: required, filter: (value) => String(value).trim() },
-    { type: 'list', name: 'os', message: 'Sistema operacional do servidor:', choices: ['linux', 'windows'], default: 'linux' },
     { type: 'input', name: 'backupFolder', message: 'Nome da pasta de backup:', default: 'BKP', validate: required, filter: (value) => String(value).trim() },
     { type: 'list', name: 'backupFormat', message: 'Formato do backup:', choices: ['zip', 'tar.gz'], default: 'tar.gz' },
     { type: 'input', name: 'manifestFile', message: 'Nome do arquivo de manifest:', default: 'jw-deploys.json', validate: required, filter: (value) => String(value).trim() },
@@ -114,33 +109,39 @@ function buildQuestions() {
       type: 'input', name: 'deployFolder', message: 'Nome da pasta de destino no servidor:',
       default: 'publish', validate: validDeployFolder, filter: (value) => String(value).trim(),
     },
-    ...buildPostDeployQuestions(),
+    ...buildPostDeployQuestions(server.protocol),
   ];
 }
 
-function buildConfig(answers) {
-  const auth = answers.protocol === 'ssh' && answers.authType === 'key'
-    ? { type: 'key', keyPath: answers.keyPath }
-    : { type: 'password', password: answers.password };
+function buildConfig(answers, selectedServers) {
+  const serverList = Array.isArray(selectedServers)
+    ? selectedServers : (selectedServers ? [selectedServers] : []);
+  const selectedServer = serverList[0];
+  let remote;
+  if (selectedServer) {
+    const { name, ...credentials } = selectedServer;
+    remote = { ...credentials, remotePath: answers.remotePath, os: selectedServer.os };
+  } else {
+    const auth = answers.protocol === 'ssh' && answers.authType === 'key'
+      ? { type: 'key', keyPath: answers.keyPath }
+      : { type: 'password', password: answers.password };
+    remote = {
+      protocol: answers.protocol, host: answers.host, port: Number(answers.port),
+      user: answers.user, auth, remotePath: answers.remotePath, os: answers.os,
+    };
+  }
   const config = {
     deployPath: parseDeployPaths(answers.deployPath === undefined ? ['.'] : answers.deployPath),
     deployFolder: answers.deployFolder || 'publish',
     postDeployCommands: selectedPostDeployCommands(answers),
-    remote: {
-      protocol: answers.protocol,
-      host: answers.host,
-      port: Number(answers.port),
-      user: answers.user,
-      auth,
-      remotePath: answers.remotePath,
-      os: answers.os,
-    },
+    remote,
     backup: { folder: answers.backupFolder, format: answers.backupFormat },
     manifestFile: answers.manifestFile,
     identity: { name: answers.identityName || os.userInfo().username },
   };
-  if (answers.protocol === 'ssh' && answers.pm2Process !== undefined) {
-    config.pm2 = { process: answers.pm2Process };
+  if (serverList.length > 0) config.servers = serverList.map((server) => server.name);
+  if (remote.protocol === 'ssh' && answers.pm2Process !== undefined) {
+    config.pm2ByServer = { [selectedServer.name]: { process: answers.pm2Process } };
   }
   return config;
 }
@@ -185,6 +186,50 @@ function pm2Choices(processes, includeAdd = true) {
   return choices;
 }
 
+async function findPm2StartSuggestion(cwd, config) {
+  const deployPaths = parseDeployPaths(config.deployPath || ['.']);
+  const candidates = ['ecosystem.config.js', 'ecosystem.config.cjs'];
+  for (const deployPath of deployPaths) {
+    for (const candidate of candidates) {
+      const segments = deployPath === '.' ? [] : deployPath.split('/');
+      const localPath = path.join(cwd, ...segments, candidate);
+      try {
+        const stats = await fs.stat(localPath);
+        if (stats.isFile()) return candidate;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  }
+  if (config.remote && config.remote.os === 'linux') {
+    const applications = [];
+    for (const deployPath of deployPaths) {
+      const segments = deployPath === '.' ? [] : deployPath.split('/');
+      const directory = path.join(cwd, ...segments);
+      let entries;
+      try {
+        entries = await fs.readdir(directory, { withFileTypes: true });
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        throw error;
+      }
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.runtimeconfig.json')) continue;
+        const dllName = entry.name.slice(0, -'.runtimeconfig.json'.length) + '.dll';
+        try {
+          const stats = await fs.stat(path.join(directory, dllName));
+          if (stats.isFile()) applications.push(dllName);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
+    }
+    const unique = [...new Set(applications)];
+    if (unique.length === 1) return normalizePm2StartArguments(unique[0], 'linux');
+  }
+  return undefined;
+}
+
 async function selectPm2Process(client, prompt, options = {}) {
   const writeOutput = options.writeOutput || ((output) => console.log(output));
   const listResult = await execPm2(client, 'pm2 list');
@@ -199,18 +244,34 @@ async function selectPm2Process(client, prompt, options = {}) {
     const id = Number(pm2Process);
     return options.withMetadata ? { id, created: false } : id;
   }
-  const id = await createPm2Process(client, prompt, previousProcesses);
+  const startArguments = await askPm2StartArguments(prompt, {
+    default: options.startArgumentsDefault,
+    remoteOs: options.remoteOs,
+  });
+  if (options.deferCreation) return { startArguments };
+  const id = await createPm2Process(client, prompt, previousProcesses, startArguments);
   return options.withMetadata ? { id, created: true } : id;
 }
 
-async function createPm2Process(client, prompt, previousProcesses) {
-  const answer = await prompt([{
+async function askPm2StartArguments(prompt, options = {}) {
+  const question = {
     type: 'input', name: 'pm2StartArguments',
     message: 'Argumentos para pm2 start:',
     validate: validPm2StartArguments,
-    filter: (value) => String(value).trim(),
-  }]);
-  await execPm2(client, 'pm2 start ' + answer.pm2StartArguments);
+    filter: (value) => normalizePm2StartArguments(value, options.remoteOs),
+  };
+  if (options.default) question.default = options.default;
+  const answer = await prompt([question]);
+  return normalizePm2StartArguments(answer.pm2StartArguments, options.remoteOs);
+}
+
+async function createPm2Process(client, prompt, previousProcesses, startArguments, options = {}) {
+  const commandArguments = startArguments || await askPm2StartArguments(prompt);
+  const startCommand = 'pm2 start ' + commandArguments;
+  const remoteCommand = options.commandBuilder
+    ? options.commandBuilder(startCommand)
+    : startCommand;
+  await execPm2(client, remoteCommand);
   return findCreatedPm2Process(client, prompt, previousProcesses);
 }
 
@@ -239,6 +300,7 @@ async function runInit(options = {}) {
   const cwd = options.cwd || process.cwd();
   const prompt = options.prompt || await loadPrompt();
   const connectionTester = options.connectionTester || testRemoteConnection;
+  const clientFactory = options.clientFactory || getRemoteClient;
   const configPath = path.join(cwd, '.jw');
 
   try {
@@ -255,35 +317,89 @@ async function runInit(options = {}) {
     if (error.code !== 'ENOENT') throw error;
   }
 
-  const answers = await prompt(buildQuestions());
-  const config = buildConfig(answers);
+  const globalConfig = options.globalConfig
+    || await loadServerConfig(options.serverConfig || {});
+  if (globalConfig.servers.length === 0) {
+    throw new Error('Nenhum servidor cadastrado. Execute jw config antes de jw init.');
+  }
+  const { serverNames } = await prompt([{
+    type: 'checkbox', name: 'serverNames', message: 'Quais servidores este projeto poderá utilizar?',
+    choices: globalConfig.servers.map((server) => ({
+      name: `${server.name} (${server.protocol}://${server.host}:${server.port} · ${server.os || 'OS não definido'})`,
+      value: server.name,
+    })),
+    validate: (values) => values.length > 0 ? true : 'Selecione pelo menos um servidor.',
+  }]);
+  const selectedServers = serverNames.map((serverName) => findServer(globalConfig, serverName));
+  if (selectedServers.some((server) => !server)) {
+    throw new Error('Um dos servidores selecionados não foi encontrado na configuração global.');
+  }
+  const missingOs = selectedServers.filter((server) => !server.os).map((server) => server.name);
+  if (missingOs.length > 0) {
+    throw new Error(`Servidor(es) sem sistema operacional: ${missingOs.join(', ')}. Execute jw config e edite esses servidores.`);
+  }
+  const questionProtocol = selectedServers.every((server) => server.protocol === 'ssh') ? 'ssh' : 'ftp';
+  const answers = await prompt(buildQuestions({ protocol: questionProtocol }));
+  const config = buildConfig(answers, selectedServers);
+  const connections = [];
+  config.pm2ByServer = {};
+  for (const server of selectedServers) {
+    const { name, ...credentials } = server;
+    const serverConfig = {
+      ...config,
+      server: name,
+      remote: { ...credentials, remotePath: answers.remotePath, os: server.os },
+    };
+    if (server.protocol !== 'ssh') {
+      logInfo(`Testando conexão com ${server.name}...`);
+      try {
+        await connectionTester(serverConfig.remote);
+        connections.push({ server: server.name, success: true });
+        logSuccess(`Conexão com ${server.name} validada com sucesso.`);
+      } catch (error) {
+        connections.push({ server: server.name, success: false, message: error.message });
+        logWarn(`Não foi possível validar ${server.name}: ${error.message}`);
+      }
+      continue;
+    }
+    let client;
+    const startArgumentsDefault = await findPm2StartSuggestion(cwd, serverConfig);
+    logInfo(`Conectando a ${server.name} para configurar o PM2...`);
+    try {
+      client = await clientFactory(serverConfig);
+      const selection = await selectPm2Process(client, prompt, {
+        writeOutput: options.writeOutput, deferCreation: true,
+        startArgumentsDefault, remoteOs: server.os,
+      });
+      config.pm2ByServer[server.name] = typeof selection === 'number'
+        ? { process: selection }
+        : selection;
+      connections.push({ server: server.name, success: true });
+      if (config.pm2ByServer[server.name].process !== undefined) {
+        logSuccess(`PM2 de ${server.name}: processo ${config.pm2ByServer[server.name].process}`);
+      } else {
+        logInfo(`PM2 de ${server.name}: novo processo será criado após o primeiro deploy.`);
+      }
+    } finally {
+      if (client) await client.disconnect().catch(() => {});
+    }
+  }
+  if (Object.keys(config.pm2ByServer).length === 0) delete config.pm2ByServer;
   const dataDirectory = path.join(cwd, '.jwdata');
   await fs.mkdir(dataDirectory, { recursive: true });
   await Promise.all([
-    fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8'),
+    saveConfig(cwd, config),
     fs.writeFile(path.join(cwd, '.jwignore'), DEFAULT_IGNORE, 'utf8'),
     fs.writeFile(path.join(dataDirectory, 'state.json'), `${JSON.stringify(DEFAULT_STATE, null, 2)}\n`, 'utf8'),
   ]);
 
   logSuccess('Configuração local criada com sucesso.');
-  logInfo('Testando conexão remota...');
-  let connection;
-  try {
-    await connectionTester(config.remote);
-    connection = { success: true };
-    logSuccess('Conexão remota validada com sucesso.');
-  } catch (error) {
-    connection = { success: false, message: error.message };
-    logWarn(`Não foi possível validar a conexão remota: ${error.message}`);
-    logWarn('Os arquivos locais foram mantidos; revise a configuração e tente novamente.');
-  }
-
   logInfo('Arquivos criados:');
   logInfo('  .jw');
   logInfo('  .jwignore');
   logInfo('  .jwdata/state.json');
   logSuccess('Próximo passo: jw commit');
-  return { created: true, config, connection };
+  return { created: true, config, connection: { servers: connections } };
 }
 
 const command = new Command('init')
@@ -303,9 +419,13 @@ module.exports.validDeployFolder = validDeployFolder;
 module.exports.validPm2Process = validPm2Process;
 module.exports.validPm2StartArguments = validPm2StartArguments;
 module.exports.ADD_PM2_PROCESS = ADD_PM2_PROCESS;
+module.exports.askPm2StartArguments = askPm2StartArguments;
 module.exports.createPm2Process = createPm2Process;
 module.exports.execPm2 = execPm2;
 module.exports.findCreatedPm2Process = findCreatedPm2Process;
+module.exports.findPm2StartSuggestion = findPm2StartSuggestion;
+module.exports.normalizePm2StartArguments = normalizePm2StartArguments;
+module.exports.pm2NameFromDll = pm2NameFromDll;
 module.exports.parsePm2Processes = parsePm2Processes;
 module.exports.pm2Choices = pm2Choices;
 module.exports.readPm2Processes = readPm2Processes;

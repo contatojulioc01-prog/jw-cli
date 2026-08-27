@@ -11,7 +11,7 @@ projeto local -> status/diff -> commit local -> backup remoto -> push -> manifes
 - `status` e `diff` mostram o que mudou.
 - `commit` cria um snapshot local; não existe uma etapa separada de `add`.
 - `push` cria primeiro um backup e depois publica os commits pendentes.
-- O primeiro `push` envia o snapshot completo; os seguintes são incrementais.
+- O primeiro `push` para cada servidor envia o snapshot completo; os seguintes naquele servidor são incrementais.
 - `restore` volta o servidor para um backup, criando antes outro backup de segurança.
 - `prune` remove backups antigos somente quando solicitado.
 
@@ -82,16 +82,19 @@ Abra o terminal **na raiz do projeto que será publicado**:
 
 ```powershell
 cd C:\caminho\do\meu-projeto
+jw config
 jw init
 ```
 
-O assistente pede protocolo, host, porta, usuário, autenticação, caminho remoto, sistema do servidor, pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico. O processo PM2 será escolhido somente depois que o primeiro `jw push` concluir o deploy dos arquivos.
+Na primeira utilização, `jw config` cadastra um servidor global com nome, protocolo, host, porta, usuário, sistema operacional e autenticação. Os servidores são mantidos em `%APPDATA%\jw\config.json`, e o comando pode ser executado novamente para adicionar outro ou editar um existente.
+
+O `jw init` mostra uma lista para marcar um ou mais servidores cadastrados. Depois, continua solicitando caminho remoto, pasta local de publicação, nome da pasta de destino, pasta e formato do backup, nome do manifest e responsável pelo deploy. No final, permite responder S/N para executar `npm i` após o deploy e informar um comando específico. Para cada servidor SSH selecionado, também mostra `pm2 list`: um processo existente pode ser escolhido ou um novo pode ser configurado sem ser iniciado durante o init. Arquivos `ecosystem.config.js`, `ecosystem.config.cjs` e aplicações .NET identificadas pelo `.runtimeconfig.json` são sugeridos automaticamente.
 
 Ele cria:
 
 | Item | Para que serve |
 | --- | --- |
-| `.jw` | Guarda conexão, autenticação, destino e opções de backup. |
+| `.jw` | Guarda a referência do servidor, destino e opções de deploy e backup. |
 | `.jwignore` | Define arquivos que não serão rastreados. |
 | `.jwdata/state.json` | Guarda commits, snapshots e estado dos pushes. |
 | `.jwdata/objects/` | Guarda conteúdos deduplicados por SHA-256 após commits. |
@@ -100,7 +103,7 @@ Depois, a conexão é testada. Se o teste falhar, os arquivos locais são mantid
 
 ### Segurança
 
-`.jw` pode conter senha em texto simples. Não o versione nem compartilhe. `.jw`, `.jwdata/` e `.git/` são sempre ignorados pelo scanner do JW, mas devem também estar no `.gitignore`.
+Senhas ficam em texto simples no arquivo global `%APPDATA%\jw\config.json`, dentro do perfil do usuário do Windows. Proteja esse arquivo e não o compartilhe. Projetos novos não copiam credenciais para `.jw`; o arquivo guarda apenas os nomes dos servidores escolhidos. `.jw`, `.jwdata/` e `.git/` são sempre ignorados pelo scanner do JW, mas devem também estar no `.gitignore`.
 
 O `.jwignore` inicial contém:
 
@@ -126,7 +129,9 @@ jw push
 jw log
 ```
 
-No primeiro `push`, todos os arquivos do último snapshot são enviados. Via SSH, depois que os arquivos e comandos pós-deploy terminarem, o JW mostra `pm2 list`, permite selecionar ou criar o processo e salva seu ID no `.jw`. Nos pushes seguintes, esse processo é parado antes do backup e iniciado novamente depois do deploy. Antes dos uploads, é criado um backup como `BKP/backup_20260825_143000.tar.gz`. No fim, o manifest remoto registra ID, data, commits, backup, quantidades, protocolo e responsável.
+O `push` pergunta qual servidor receberá o deploy. No primeiro push de cada servidor, todos os arquivos do último snapshot são enviados. Quando há um novo PM2 pendente do init, não existe parada inicial: depois que os arquivos e comandos pós-deploy terminarem, o JW executa `pm2 start` dentro da pasta publicada e salva o ID daquele servidor no `.jw`. Nos pushes seguintes para o mesmo destino, esse processo é parado antes do backup e iniciado novamente depois do deploy. O histórico de commits enviados é independente para cada servidor.
+
+Em aplicações .NET publicadas no Linux, a DLL não é executada como JavaScript. O JW identifica a DLL principal pelo arquivo `.runtimeconfig.json` e monta `pm2 start dotnet --name NomeDaAplicacao -- NomeDaAplicacao.dll`. Se uma configuração antiga contiver somente o nome da DLL, ela é corrigida automaticamente no próximo push.
 
 ## 7. Atualizações seguintes
 
@@ -172,7 +177,9 @@ Lista commits do mais recente ao mais antigo com ID curto, data, estado (`penden
 
 ### `jw push` / `jw deploy`
 
-`deploy` é alias de `push`. Identifica commits pendentes, valida arquivos locais, para o processo PM2 configurado, cria o backup, envia arquivos novos ou alterados para a pasta de destino, remove os excluídos, executa os comandos pós-deploy em ordem, atualiza o manifest, marca os commits como enviados e inicia o processo PM2 novamente. Em caso de falha depois da parada, tenta iniciar o processo antes de desconectar.
+`deploy` é alias de `push`. Primeiro solicita o servidor de destino. Depois identifica os commits pendentes naquele servidor, valida arquivos locais, para o processo PM2 correspondente, cria o backup, envia arquivos novos ou alterados, remove os excluídos, executa os comandos pós-deploy, atualiza o manifest e inicia novamente o PM2 daquele servidor. Em caso de falha depois da parada, tenta iniciar o processo antes de desconectar.
+
+Em terminais interativos, `jw commit` mostra uma barra durante o cálculo dos arquivos e `jw push` mostra uma barra durante uploads e remoções. Cada barra informa percentual e quantidade concluída; saídas redirecionadas e ambientes de CI não recebem as atualizações visuais.
 
 ### `jw push --dry-run`
 
@@ -180,15 +187,21 @@ Mostra backup previsto, uploads e remoções. Não conecta nem altera o estado l
 
 ### `jw config`
 
-Mostra `.jw` formatado. Senhas aparecem como `********`.
+Cadastra ou edita servidores globais de forma interativa. Se já houver servidores, o assistente permite adicionar outro ou escolher qual deseja editar. As credenciais são salvas em `%APPDATA%\jw\config.json`.
+
+### `jw config list`
+
+Lista todos os servidores globais. Senhas aparecem como `********`.
+
+### `jw config project`
+
+Mostra a configuração resolvida do projeto atual, combinando a referência salva em `.jw` com o servidor global. Senhas aparecem como `********`.
 
 ### `jw config set <chave> <valor>`
 
 Altera uma chave por caminho com pontos:
 
 ```powershell
-jw config set remote.host 192.168.1.50
-jw config set remote.port 2222
 jw config set remote.remotePath C:\inetpub\wwwroot\app
 jw config set deployPath '["api/publish","web/publish"]'
 jw config set backup.folder BKP
@@ -197,27 +210,11 @@ jw config set manifestFile jw-deploys.json
 jw config set identity.name maria
 ```
 
-JSON válido vira número, booleano, objeto ou texto JSON; os demais valores permanecem texto. Depois de alterar a conexão, confira com `jw config` e teste-a.
-
-Para usar chave SSH:
-
-```powershell
-jw config set remote.auth.type key
-jw config set remote.auth.keyPath C:\Users\maria\.ssh\id_rsa
-```
-
-Para usar senha:
-
-```powershell
-jw config set remote.auth.type password
-jw config set remote.auth.password MinhaSenha
-```
-
-Ao trocar o tipo, remova manualmente do `.jw` campos antigos. Evite registrar senhas no histórico do terminal.
+JSON válido vira número, booleano, objeto ou texto JSON; os demais valores permanecem texto. Host, porta, usuário e autenticação não podem ser alterados por `config set`; execute `jw config` para editar o servidor global sem registrar a senha no histórico do terminal.
 
 ### `jw config test-connection`
 
-Conecta usando `.jw` e lista o caminho remoto. Use depois do `init` ou de mudar host, porta, usuário, autenticação ou caminho.
+Resolve o servidor escolhido em `.jw`, conecta e lista o caminho remoto. Use depois do `init`, de editar um servidor global ou de mudar o caminho remoto.
 
 ### `jw restore <backup>`
 
@@ -261,25 +258,19 @@ jw --verbose push
 
 | Caminho | Finalidade | Exemplo |
 | --- | --- | --- |
+| `servers` | Servidores marcados no `jw init`. | `["produção", "homologação"]` |
 | `deployPath` | Pastas locais incluídas no deploy. | `["api/publish", "web/publish"]` |
 | `deployFolder` | Pasta de destino acrescentada ao caminho remoto. | `api-prod` |
-| `remote.protocol` | Protocolo de conexão. | `ssh` ou `ftp` |
-| `remote.host` | Nome ou IP do servidor. | `192.168.1.50` |
-| `remote.port` | Porta do serviço. | `22` |
-| `remote.user` | Usuário remoto. | `deploy` |
-| `remote.auth.type` | Tipo de autenticação. | `key` ou `password` |
-| `remote.auth.keyPath` | Caminho da chave privada. | `~/.ssh/id_rsa` |
-| `remote.auth.password` | Senha quando aplicável. | valor secreto |
 | `remote.remotePath` | Raiz da aplicação no servidor. | `/var/www/app` |
 | `remote.os` | Sistema remoto. | `linux` ou `windows` |
-| `pm2.process` | ID ou nome do processo parado e iniciado no push SSH. | `controles-api` ou `0` |
+| `pm2ByServer` | Processo existente ou comando pendente de cada servidor SSH. | `{"produção":{"process":0}}` |
 | `postDeployCommands` | Comandos SSH executados em ordem na pasta de destino. | `["npm i", "npm run build"]` |
 | `backup.folder` | Pasta preservada de backups. | `BKP` |
 | `backup.format` | Formato do arquivo. | `zip` ou `tar.gz` |
 | `manifestFile` | Histórico remoto de deploys. | `jw-deploys.json` |
 | `identity.name` | Responsável registrado no deploy. | `Maria` |
 
-O arquivo é JSON e, portanto, usa aspas duplas em chaves e textos. Autenticação por senha requer `type` igual a `password` e o campo `password`. FTP normalmente usa porta `21`, senha e o caminho reconhecido pelo servidor FTP.
+O arquivo é JSON e, portanto, usa aspas duplas em chaves e textos. As propriedades `protocol`, `host`, `port`, `user`, `os` e `auth` ficam em cada item de `servers` no arquivo global `%APPDATA%\jw\config.json`. FTP normalmente usa porta `21`; SSH normalmente usa porta `22`.
 
 ## 10. Diagnóstico
 
@@ -296,14 +287,14 @@ Entre na raiz correta e execute `jw init`. O CLI procura `.jw` no diretório atu
 
 ### Falha de conexão
 
-1. Rode `jw config` e confira host, porta, usuário, caminho e sistema.
+1. Rode `jw config list` para conferir o servidor e `jw config project` para conferir o servidor selecionado, o caminho e o sistema.
 2. Rode `jw config test-connection`.
 3. Confira Firewall, serviço SSH/FTP e permissões no servidor.
 4. Use `jw --verbose config test-connection` para detalhes.
 
 ### Chave privada não funciona
 
-Confirme `remote.auth.type: key`, aponte `keyPath` para a chave privada — não `.pub` — e instale a chave pública correspondente em `authorized_keys`.
+Execute `jw config`, edite o servidor e confirme que a autenticação é por chave. Aponte `keyPath` para a chave privada — não `.pub` — e instale a chave pública correspondente em `authorized_keys`.
 
 ### Arquivo não aparece em `status`
 

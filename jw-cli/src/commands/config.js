@@ -2,14 +2,121 @@ const { Command } = require('commander');
 const { logInfo, logSuccess } = require('../lib/logger');
 const { loadConfig, saveConfig } = require('../lib/project-config');
 const { getRemoteClient } = require('../lib/remote');
+const {
+  findServer, loadServerConfig, maskServer, serverConfigPath, upsertServer,
+} = require('../lib/server-config');
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const ADD_SERVER = '__add_server__';
+
+function required(value) {
+  return String(value || '').trim() ? true : 'Este campo é obrigatório.';
+}
+
+function validPort(value) {
+  const port = Number(value);
+  return Number.isInteger(port) && port >= 1 && port <= 65535
+    ? true : 'Informe uma porta entre 1 e 65535.';
+}
+
+async function loadPrompt() {
+  const inquirerModule = await import('inquirer');
+  return inquirerModule.default.prompt.bind(inquirerModule.default);
+}
+
+function buildServerQuestions(existing = {}) {
+  return [
+    {
+      type: 'list', name: 'protocol', message: 'Protocolo de conexão:',
+      choices: ['ssh', 'ftp'], default: existing.protocol || 'ssh',
+    },
+    {
+      type: 'input', name: 'host', message: 'Host remoto:',
+      default: existing.host, validate: required, filter: (value) => String(value).trim(),
+    },
+    {
+      type: 'input', name: 'port', message: 'Porta:',
+      default: (answers) => existing.port || (answers.protocol === 'ssh' ? 22 : 21),
+      validate: validPort, filter: (value) => Number(value),
+    },
+    {
+      type: 'input', name: 'user', message: 'Usuário:',
+      default: existing.user, validate: required, filter: (value) => String(value).trim(),
+    },
+    {
+      type: 'list', name: 'os', message: 'Sistema operacional do servidor:',
+      choices: [
+        { name: 'Linux', value: 'linux' },
+        { name: 'Windows', value: 'windows' },
+      ],
+      default: existing.os || 'linux',
+    },
+    {
+      type: 'list', name: 'authType', message: 'Tipo de autenticação SSH:',
+      choices: [{ name: 'Chave privada', value: 'key' }, { name: 'Senha', value: 'password' }],
+      default: existing.auth && existing.auth.type || 'password',
+      when: (answers) => answers.protocol === 'ssh',
+    },
+    {
+      type: 'input', name: 'keyPath', message: 'Caminho da chave privada:',
+      default: existing.auth && existing.auth.keyPath || '~/.ssh/id_rsa',
+      validate: required, filter: (value) => String(value).trim(),
+      when: (answers) => answers.protocol === 'ssh' && answers.authType === 'key',
+    },
+    {
+      type: 'password', name: 'password', message: 'Senha:', mask: '*',
+      default: existing.auth && existing.auth.password, validate: required,
+      when: (answers) => answers.protocol === 'ftp' || answers.authType === 'password',
+    },
+  ];
+}
 
 function maskConfig(config) {
   const masked = JSON.parse(JSON.stringify(config));
   if (masked.remote && masked.remote.auth && masked.remote.auth.type === 'password') {
     masked.remote.auth.password = '********';
   }
+  return masked;
+}
+
+async function runServerConfig(options = {}) {
+  const prompt = options.prompt || await loadPrompt();
+  const storageOptions = options.serverConfig || {};
+  const globalConfig = await loadServerConfig(storageOptions);
+  let existing;
+  if (globalConfig.servers.length > 0) {
+    const { serverAction } = await prompt([{
+      type: 'list', name: 'serverAction', message: 'Qual servidor deseja configurar?',
+      choices: [
+        { name: '+ Adicionar novo servidor', value: ADD_SERVER },
+        ...globalConfig.servers.map((server) => ({ name: `Editar: ${server.name}`, value: server.name })),
+      ],
+    }]);
+    if (serverAction !== ADD_SERVER) existing = findServer(globalConfig, serverAction);
+  }
+
+  let name = existing && existing.name;
+  if (!name) {
+    ({ name } = await prompt([{
+      type: 'input', name: 'name', message: 'Nome para identificar o servidor:',
+      validate: required, filter: (value) => String(value).trim(),
+    }]));
+  }
+  const answers = await prompt(buildServerQuestions(existing));
+  const authType = answers.protocol === 'ftp' ? 'password' : answers.authType;
+  const auth = authType === 'key'
+    ? { type: 'key', keyPath: answers.keyPath }
+    : { type: 'password', password: answers.password };
+  const server = await upsertServer({ name, ...answers, auth, authType: undefined }, storageOptions);
+  logSuccess(`Servidor salvo: ${server.name}`);
+  logInfo(`Credenciais globais: ${serverConfigPath(storageOptions)}`);
+  return maskServer(server);
+}
+
+async function runListServers(options = {}) {
+  const config = await loadServerConfig(options.serverConfig || {});
+  const masked = config.servers.map(maskServer);
+  console.log(JSON.stringify(masked, null, 2));
   return masked;
 }
 
@@ -46,6 +153,9 @@ async function runShowConfig(options = {}) {
 async function runSetConfig(keyPath, rawValue, options = {}) {
   const cwd = options.cwd || process.cwd();
   const config = await loadConfig(cwd);
+  if (config.server && /^(remote\.)?(protocol|host|port|user|auth)(\.|$)/.test(String(keyPath))) {
+    throw new Error(`As credenciais deste projeto vêm do servidor global ${config.server}. Execute jw config para alterá-las.`);
+  }
   const value = parseConfigValue(rawValue);
   setConfigValue(config, keyPath, value);
   await saveConfig(cwd, config);
@@ -74,7 +184,17 @@ async function runTestConnection(options = {}) {
 }
 
 const command = new Command('config')
-  .description('Consulta ou altera a configuração')
+  .description('Gerencia servidores e configurações')
+  .action(() => runServerConfig());
+
+command
+  .command('list')
+  .description('Lista servidores globais com credenciais mascaradas')
+  .action(() => runListServers());
+
+command
+  .command('project')
+  .description('Exibe a configuração resolvida do projeto atual')
   .action(() => runShowConfig());
 
 command
@@ -89,7 +209,10 @@ command
 
 module.exports = command;
 module.exports.maskConfig = maskConfig;
+module.exports.buildServerQuestions = buildServerQuestions;
 module.exports.parseConfigValue = parseConfigValue;
+module.exports.runListServers = runListServers;
+module.exports.runServerConfig = runServerConfig;
 module.exports.runSetConfig = runSetConfig;
 module.exports.runShowConfig = runShowConfig;
 module.exports.runTestConnection = runTestConnection;

@@ -2,10 +2,11 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { buildConfig, buildQuestions, POST_DEPLOY_COMMANDS } = require('../src/commands/init');
 
-test('init seleciona SSH e senha por padrão', () => {
-  const questions = buildQuestions();
-  assert.equal(questions.find((question) => question.name === 'protocol').default, 'ssh');
-  assert.equal(questions.find((question) => question.name === 'authType').default, 'password');
+test('init usa servidor global e não pergunta credenciais novamente', () => {
+  const questions = buildQuestions({ protocol: 'ssh' });
+  for (const name of ['protocol', 'host', 'port', 'user', 'authType', 'password', 'keyPath', 'os']) {
+    assert.equal(questions.some((question) => question.name === name), false);
+  }
   assert.equal(questions.find((question) => question.name === 'backupFormat').default, 'tar.gz');
   assert.equal(questions.find((question) => question.name === 'deployFolder').default, 'publish');
   assert.equal(questions.find((question) => question.name === 'hasCustomPostDeployCommand').choices[0].name, 'S - Sim');
@@ -16,17 +17,25 @@ test('init seleciona SSH e senha por padrão', () => {
 });
 
 test('init salva pasta de destino e processo PM2', () => {
+  const server = {
+    name: 'produção', protocol: 'ssh', host: 'server', port: 22,
+    user: 'deploy', os: 'windows', auth: { type: 'password', password: 'secret' },
+  };
   const config = buildConfig({
-    protocol: 'ssh', authType: 'password', password: 'secret', host: 'server', port: 22,
-    user: 'deploy', remotePath: '/app', os: 'linux', backupFolder: 'BKP', backupFormat: 'tar.gz',
+    remotePath: '/app', os: 'linux', backupFolder: 'BKP', backupFormat: 'tar.gz',
     manifestFile: 'jw-deploys.json', identityName: 'Dev', deployPath: 'project/backend/API/publish',
     deployFolder: 'api-prod', pm2Process: 'controles-api',
     postDeployNpmInstall: true,
     hasCustomPostDeployCommand: true, customPostDeployCommand: 'node scripts/warm-cache.js',
-  });
+  }, server);
 
+  assert.deepEqual(config.servers, ['produção']);
+  assert.equal(config.remote.host, 'server');
+  assert.equal(config.remote.os, 'windows');
   assert.equal(config.deployFolder, 'api-prod');
-  assert.deepEqual(config.pm2, { process: 'controles-api' });
+  assert.deepEqual(config.pm2ByServer, {
+    produção: { process: 'controles-api' },
+  });
   assert.deepEqual(config.deployPath, ['project/backend/API/publish']);
   assert.deepEqual(config.postDeployCommands, ['npm i', 'node scripts/warm-cache.js']);
 });

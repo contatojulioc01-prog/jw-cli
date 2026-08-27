@@ -1,0 +1,182 @@
+{
+  "name": "jw-deploy",
+  "displayName": "JW Deploy",
+  "description": "Deploy SSH/FTP, backups e gerenciamento PM2 diretamente no VS Code.",
+  "version": "0.1.0",
+  "publisher": "garotodeprograma",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "deploy",
+    "ssh",
+    "ftp",
+    "pm2",
+    "backup"
+  ],
+  "main": "./src/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onView:jw.projectView"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "jw.refresh",
+        "title": "Atualizar",
+        "category": "JW Deploy",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "jw.configureServers",
+        "title": "Configurar servidores",
+        "category": "JW Deploy",
+        "icon": "$(server)"
+      },
+      {
+        "command": "jw.initializeProject",
+        "title": "Inicializar projeto",
+        "category": "JW Deploy",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "jw.status",
+        "title": "Ver alterações",
+        "category": "JW Deploy",
+        "icon": "$(list-unordered)"
+      },
+      {
+        "command": "jw.diff",
+        "title": "Comparar alterações",
+        "category": "JW Deploy",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "jw.commit",
+        "title": "Criar commit",
+        "category": "JW Deploy",
+        "icon": "$(check)"
+      },
+      {
+        "command": "jw.deployPreview",
+        "title": "Simular deploy",
+        "category": "JW Deploy",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "jw.deploy",
+        "title": "Executar deploy",
+        "category": "JW Deploy",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "jw.history",
+        "title": "Histórico de commits",
+        "category": "JW Deploy",
+        "icon": "$(history)"
+      },
+      {
+        "command": "jw.testConnection",
+        "title": "Testar conexão",
+        "category": "JW Deploy",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "jw.showProjectConfig",
+        "title": "Mostrar configuração do projeto",
+        "category": "JW Deploy",
+        "icon": "$(json)"
+      },
+      {
+        "command": "jw.restore",
+        "title": "Restaurar backup",
+        "category": "JW Deploy",
+        "icon": "$(history)"
+      },
+      {
+        "command": "jw.prune",
+        "title": "Limpar backups antigos",
+        "category": "JW Deploy",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "jw.openTerminal",
+        "title": "Abrir terminal JW",
+        "category": "JW Deploy",
+        "icon": "$(terminal)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jw",
+          "title": "JW Deploy",
+          "icon": "media/jw.svg"
+        }
+      ]
+    },
+    "views": {
+      "jw": [
+        {
+          "id": "jw.projectView",
+          "name": "Projeto e ações"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "jw.projectView",
+        "contents": "Abra uma pasta para começar a usar o JW Deploy.",
+        "when": "!jw.hasWorkspace"
+      },
+      {
+        "view": "jw.projectView",
+        "contents": "Este projeto ainda não foi inicializado.\n[Configurar servidores](command:jw.configureServers)\n[Inicializar projeto](command:jw.initializeProject)",
+        "when": "jw.hasWorkspace && !jw.initialized"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "jw.refresh",
+          "when": "view == jw.projectView",
+          "group": "navigation"
+        },
+        {
+          "command": "jw.openTerminal",
+          "when": "view == jw.projectView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "JW Deploy",
+      "properties": {
+        "jw.commandPath": {
+          "type": "string",
+          "default": "",
+          "description": "Caminho opcional do comando JW. Deixe vazio para detectar automaticamente."
+        },
+        "jw.showOutputOnSuccess": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mostra o painel de saída depois que uma operação termina com sucesso."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "prepackage": "node scripts/prepare-package.js",
+    "package": "vsce package --allow-missing-repository --out ../dist/extensions/jw-deploy.vsix"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.9.2"
+  }
+}

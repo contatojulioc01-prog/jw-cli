@@ -25,10 +25,11 @@ async function hashFile(filePath) {
   return createHash('sha256').update(contents).digest('hex');
 }
 
-async function scanProject(rootPath, deployPaths = ['.']) {
+async function scanProject(rootPath, deployPaths = ['.'], options = {}) {
   const root = path.resolve(rootPath);
   const matcher = await loadIgnore(root);
   const snapshot = {};
+  const files = new Map();
   const roots = [...new Set(deployPaths.map(normalizeDeployPath))];
 
   if (roots.includes('.')) roots.splice(0, roots.length, '.');
@@ -44,7 +45,7 @@ async function scanProject(rootPath, deployPaths = ['.']) {
       if (entry.isDirectory()) {
         if (!matcher.ignores(`${normalizedPath}/`)) await walk(relativePath);
       } else if (entry.isFile() && !matcher.ignores(normalizedPath)) {
-        snapshot[normalizedPath] = await hashFile(path.join(root, relativePath));
+        files.set(normalizedPath, path.join(root, relativePath));
       }
     }
   }
@@ -61,6 +62,15 @@ async function scanProject(rootPath, deployPaths = ['.']) {
       throw new Error(`deployPath não encontrado ou inválido: ${deployPath} (${error.message})`);
     }
     await walk(relativeRoot);
+  }
+  const entries = [...files.entries()];
+  if (options.onStart) options.onStart(entries.length);
+  for (let index = 0; index < entries.length; index += 1) {
+    const [relativePath, absolutePath] = entries[index];
+    snapshot[relativePath] = await hashFile(absolutePath);
+    if (options.onProgress) {
+      options.onProgress({ current: index + 1, total: entries.length, file: relativePath });
+    }
   }
   return snapshot;
 }

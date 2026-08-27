@@ -27,6 +27,7 @@ node bin/jw.js --help
 Na raiz do projeto que será publicado:
 
 ```bash
+jw config
 jw init
 jw status
 jw commit -m "Primeira publicação"
@@ -34,7 +35,7 @@ jw push --dry-run
 jw push
 ```
 
-O `init` solicita protocolo, host, porta, usuário, autenticação, caminho remoto, pasta de destino e opções de backup. No primeiro `jw push` via SSH, o deploy é concluído antes de executar `pm2 list`; depois, o CLI permite selecionar um processo existente ou criar outro com `pm2 start` e salva o ID escolhido no projeto.
+O `jw config` cadastra ou edita servidores globais em `%APPDATA%\jw\config.json`, incluindo o sistema operacional de cada servidor. É possível manter vários servidores nesse arquivo. O `jw init` mostra uma lista para marcar um ou mais servidores e continua com caminho remoto, pasta de destino e opções de backup. Para cada servidor SSH, ele mostra `pm2 list` e permite selecionar um processo existente ou configurar um novo. A opção de novo processo salva os argumentos de `pm2 start` no `.jw`, mas não inicia o PM2 durante o init. Quando a pasta publicada contém `ecosystem.config.js`, `ecosystem.config.cjs` ou uma aplicação .NET com `.runtimeconfig.json`, o comando correto é sugerido automaticamente.
 
 ## Comandos
 
@@ -51,45 +52,46 @@ O `init` solicita protocolo, host, porta, usuário, autenticação, caminho remo
 | `jw restore <backup>` | Restaura pelo nome/caminho do backup ou ID do deploy. |
 | `jw prune --older-than 90d` | Remove backups com mais de 90 dias, somente sob chamada explícita. |
 | `jw prune --older-than 90d --dry-run` | Lista backups antigos sem remover. |
-| `jw config` | Exibe `.jw` formatado e mascara senhas. |
-| `jw config set remote.host 192.168.1.50` | Altera uma chave específica da configuração. |
+| `jw config` | Cadastra ou edita servidores globais. |
+| `jw config list` | Lista os servidores globais e mascara senhas. |
+| `jw config project` | Exibe a configuração resolvida do projeto e mascara senhas. |
+| `jw config set deployFolder api-prod` | Altera uma chave específica do projeto. |
 | `jw config test-connection` | Conecta e lista o conteúdo do caminho remoto. |
 | `jw --verbose <comando>` | Exibe stack trace completo caso ocorra um erro. |
+
+Em terminais interativos, `jw commit` exibe o progresso do cálculo dos arquivos e `jw push` exibe o progresso dos uploads e remoções. As barras mostram percentual e quantidade concluída, permanecendo silenciosas quando a saída é redirecionada ou executada em CI.
 
 Valores de `config set` que sejam JSON são convertidos para o tipo correspondente:
 
 ```bash
-jw config set remote.port 2222
 jw config set deployPath '["api/publish","web/publish"]'
 jw config set deployFolder api-prod
-jw config set pm2.process controles-api
+jw config set pm2ByServer.produção.process 0
 jw config set postDeployCommands '["npm i","npm run build"]'
 jw config set backup.format '"zip"'
 ```
 
-Textos comuns, como endereços e caminhos, podem ser informados sem aspas JSON.
+Textos comuns, como caminhos, podem ser informados sem aspas JSON. Host, porta, usuário e autenticação são alterados pelo assistente `jw config`, não por `config set`.
 
 O `jw init` também solicita o nome do responsável. Em projetos existentes, defina-o com `jw config set identity.name seu-nome`.
 
 ## Arquivo `.jw`
 
-Exemplo com SSH e chave privada:
+O projeto salva somente os nomes dos servidores selecionados. As credenciais continuam no arquivo global.
+
+Exemplo de configuração de projeto:
 
 ```json
 {
+  "servers": [
+    "produção",
+    "homologação"
+  ],
   "deployPath": [
     "backend/Controles.API/publish"
   ],
   "deployFolder": "api-prod",
   "remote": {
-    "protocol": "ssh",
-    "host": "192.168.1.50",
-    "port": 22,
-    "user": "deploy",
-    "auth": {
-      "type": "key",
-      "keyPath": "~/.ssh/id_rsa"
-    },
     "remotePath": "/var/www/minha-app",
     "os": "linux"
   },
@@ -97,8 +99,13 @@ Exemplo com SSH e chave privada:
     "folder": "BKP",
     "format": "tar.gz"
   },
-  "pm2": {
-    "process": "controles-api"
+  "pm2ByServer": {
+    "produção": {
+      "process": 0
+    },
+    "homologação": {
+      "startArguments": "dotnet --name Controles.API -- Controles.API.dll"
+    }
   },
   "postDeployCommands": [
     "npm i",
@@ -108,20 +115,37 @@ Exemplo com SSH e chave privada:
 }
 ```
 
-Autenticação por senha usa:
+As credenciais ficam fora do projeto, em `%APPDATA%\jw\config.json`:
 
 ```json
-"auth": {
-  "type": "password",
-  "password": "minha-senha"
+{
+  "version": 1,
+  "servers": [
+    {
+      "name": "produção",
+      "protocol": "ssh",
+      "host": "192.168.1.50",
+      "port": 22,
+      "user": "deploy",
+      "os": "linux",
+      "auth": {
+        "type": "password",
+        "password": "minha-senha"
+      }
+    }
+  ]
 }
 ```
 
-Para FTP, defina `remote.protocol` como `ftp` e normalmente use a porta `21`. Senhas são armazenadas no arquivo `.jw`; proteja suas permissões e nunca o versione. O comando `jw config` mostra `********` no lugar da senha.
+O mesmo arquivo pode conter vários servidores SSH ou FTP. Proteja suas permissões e não compartilhe seu conteúdo. O comando `jw config list` e a exibição do projeto usam `********` no lugar da senha.
 
 `deployPath` aceita uma ou mais pastas relativas à raiz do projeto. Somente os arquivos dentro delas entram em `status`, `diff`, `commit` e `push`. O prefixo local é removido e o conteúdo é enviado diretamente para `<remotePath>/<deployFolder>`. Por exemplo, `backend/Controles.API/publish/api.dll`, com `deployFolder` igual a `api-prod`, vira `/var/www/minha-app/api-prod/api.dll`. Se duas pastas produzirem o mesmo caminho remoto, o deploy é interrompido antes da conexão. Projetos antigos sem `deployFolder` continuam enviando diretamente para `remotePath`.
 
-No primeiro `jw push` via SSH, se `pm2.process` ainda não existir, o JW conclui o deploy, mostra `pm2 list` e pergunta qual processo deve executar. O ID selecionado ou criado é salvo em `pm2.process`. Nos pushes seguintes, o JW executa `pm2 stop <processo>` antes do backup e `pm2 start <processo>` após concluir o deploy. Se o deploy falhar depois da parada, o CLI tenta iniciar o processo novamente. Esse recurso não é oferecido em configurações FTP.
+O `jw push` pergunta qual dos servidores selecionados receberá o deploy. Os commits enviados e o último snapshot são controlados separadamente por servidor, portanto produção e homologação podem ser atualizados em momentos diferentes.
+
+Quando o init configura um novo PM2, o primeiro `jw push` daquele servidor não executa `pm2 stop`: ele conclui o deploy e só então executa `pm2 start` dentro da pasta publicada. O ID criado substitui a configuração pendente daquele servidor em `pm2ByServer`. A partir do push seguinte, o JW executa `pm2 stop <processo>` antes do backup e `pm2 start <processo>` após concluir o deploy.
+
+No Linux, uma DLL executável é iniciada pelo runtime .NET. Por exemplo, `Controles.API.dll` é convertido em `pm2 start dotnet --name Controles.API -- Controles.API.dll`. O JW identifica a DLL principal pelo arquivo `Controles.API.runtimeconfig.json`; DLLs de dependências não são sugeridas como aplicação.
 
 No fim do `jw init`, o comando pós-deploy predefinido `npm i` é apresentado com as opções `S - Sim` e `N - Não`. A última opção permite digitar um comando específico. Os escolhidos são guardados em `postDeployCommands` e executados na ordem selecionada, dentro de `<remotePath>/<deployFolder>`, depois dos uploads e antes do `pm2 start`. Nenhum comando vem habilitado por padrão. Se um deles falhar, os seguintes não são executados, o deploy falha e o CLI tenta iniciar o PM2 novamente. A lista predefinida fica centralizada em `POST_DEPLOY_COMMANDS`, permitindo adicionar novas opções futuramente sem mudar esse fluxo.
 

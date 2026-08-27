@@ -6,6 +6,7 @@ const { logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { storeSnapshotObjects } = require('../lib/object-store');
 const { loadConfig } = require('../lib/project-config');
 const { ensureInitialized, getLastSnapshot, loadState, saveState } = require('../lib/project-state');
+const { ProgressBar } = require('../lib/progress-bar');
 const { scanProject } = require('../lib/scanner');
 
 function plural(count, singular, pluralForm) {
@@ -20,7 +21,18 @@ async function runCommit(message, options = {}) {
   const config = await loadConfig(cwd);
   const state = await loadState(cwd);
   const deployPaths = getDeployPaths(config);
-  const snapshot = await scanProject(cwd, deployPaths);
+  const progress = options.progress || new ProgressBar('Commit');
+  let snapshot;
+  try {
+    snapshot = await scanProject(cwd, deployPaths, {
+      onStart: (total) => progress.start(total),
+      onProgress: ({ current }) => progress.update(current),
+    });
+    progress.finish();
+  } catch (error) {
+    progress.stop();
+    throw error;
+  }
   const changes = computeDiff(filterSnapshot(getLastSnapshot(state), deployPaths), snapshot);
 
   if (!hasChanges(changes)) {
@@ -37,6 +49,7 @@ async function runCommit(message, options = {}) {
     changes,
     snapshot,
     pushed: false,
+    pushedTo: [],
   };
   state.commits.push(commit);
   state.lastCommit = commit.id;

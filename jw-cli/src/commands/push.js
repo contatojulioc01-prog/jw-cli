@@ -3,14 +3,19 @@ const os = require('os');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
-const { selectPm2Process } = require('./init');
+const {
+  createPm2Process, normalizePm2StartArguments, readPm2Processes, selectPm2Process,
+} = require('./init');
 const { createBackup, formatTimestamp, joinRemote, powerShellQuote, shellQuote } = require('../lib/backup');
 const { getDeployPaths, projectSnapshot } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { appendDeploy } = require('../lib/manifest');
-const { loadConfig, saveConfig } = require('../lib/project-config');
+const {
+  configuredServerNames, loadConfig, loadStoredConfig, saveConfig,
+} = require('../lib/project-config');
 const { loadState, saveState } = require('../lib/project-state');
+const { ProgressBar } = require('../lib/progress-bar');
 const { getRemoteClient } = require('../lib/remote');
 
 function safeRelativePath(filePath) {
@@ -45,6 +50,28 @@ function pm2Process(config) {
     throw new Error('O controle do PM2 requer conexão SSH.');
   }
   return processCode;
+}
+
+function pendingPm2StartArguments(config) {
+  if (!config.pm2 || config.pm2.process !== undefined) return null;
+  const startArguments = String(config.pm2.startArguments || '').trim();
+  if (!startArguments || /[\r\n]/.test(startArguments)) {
+    throw new Error('Argumentos pendentes do PM2 inválidos no arquivo .jw.');
+  }
+  if (config.remote.protocol !== 'ssh') {
+    throw new Error('A criação do PM2 requer conexão SSH.');
+  }
+  return normalizePm2StartArguments(startArguments, config.remote.os);
+}
+
+function saveSelectedPm2(config, pm2) {
+  config.pm2 = pm2;
+  if (config.server && configuredServerNames(config).length > 0) {
+    config.pm2ByServer = {
+      ...(config.pm2ByServer || {}),
+      [config.server]: pm2,
+    };
+  }
 }
 
 async function runPm2Command(client, action, processCode) {
@@ -94,12 +121,23 @@ async function loadPrompt() {
   return inquirerModule.default.prompt.bind(inquirerModule.default);
 }
 
-function collectPendingChanges(state, deployPaths = ['.']) {
-  const pendingCommits = state.commits.filter((commit) => commit.pushed === false);
+function commitWasPushedTo(commit, serverName) {
+  if (!serverName) return commit.pushed === true;
+  if (Array.isArray(commit.pushedTo)) {
+    return commit.pushedTo.some((name) => name.toLowerCase() === String(serverName).toLowerCase());
+  }
+  return commit.pushed === true;
+}
+
+function collectPendingChanges(state, deployPaths = ['.'], serverName) {
+  const pendingCommits = state.commits.filter((commit) => !commitWasPushedTo(commit, serverName));
   if (pendingCommits.length === 0) return { pendingCommits, uploadFiles: [], deleteFiles: [], firstPush: false };
 
-  const firstPush = !state.lastPush && !state.commits.some((commit) => commit.pushed === true);
-  const lastPushedCommit = [...state.commits].reverse().find((commit) => commit.pushed === true);
+  const serverLastPush = serverName && state.lastPushes && state.lastPushes[serverName];
+  const firstPush = !(serverName ? serverLastPush : state.lastPush)
+    && !state.commits.some((commit) => commitWasPushedTo(commit, serverName));
+  const lastPushedCommit = [...state.commits].reverse()
+    .find((commit) => commitWasPushedTo(commit, serverName));
   const latestPendingCommit = pendingCommits[pendingCommits.length - 1];
   const previous = projectSnapshot(firstPush ? {} : lastPushedCommit && lastPushedCommit.snapshot || {}, deployPaths);
   const current = projectSnapshot(latestPendingCommit.snapshot || {}, deployPaths);
@@ -116,6 +154,25 @@ function collectPendingChanges(state, deployPaths = ['.']) {
     deleteTargets: Object.fromEntries(deleteRemotePaths.map((remotePath) => [previous.sources[remotePath], remotePath])),
     firstPush,
   };
+}
+
+async function selectPushServer(cwd, options = {}) {
+  const stored = await loadStoredConfig(cwd);
+  const serverNames = configuredServerNames(stored);
+  if (serverNames.length === 0) return undefined;
+  if (options.serverName) {
+    const selected = serverNames.find((name) => name.toLowerCase() === String(options.serverName).toLowerCase());
+    if (!selected) throw new Error(`O servidor ${options.serverName} não está selecionado neste projeto.`);
+    return selected;
+  }
+  const prompt = options.prompt || await loadPrompt();
+  const answer = await prompt([{
+    type: 'list',
+    name: 'deployServer',
+    message: 'Para qual servidor deseja fazer o deploy?',
+    choices: serverNames,
+  }]);
+  return answer.deployServer;
 }
 
 async function preflightLocalFiles(cwd, uploadFiles) {
@@ -149,12 +206,19 @@ async function runPush(options = {}) {
   const clientFactory = options.clientFactory || getRemoteClient;
   const backupCreator = options.backupCreator || createBackup;
   const manifestAppender = options.manifestAppender || appendDeploy;
-  const config = await loadConfig(cwd);
+  const serverName = await selectPushServer(cwd, options);
+  const config = await loadConfig(cwd, {
+    serverName,
+    serverConfig: options.serverConfig,
+  });
   const state = await loadState(cwd);
-  const plan = collectPendingChanges(state, getDeployPaths(config));
+  const plan = collectPendingChanges(state, getDeployPaths(config), serverName);
   const deployRoot = remoteDeployRoot(config);
   let processCode = pm2Process(config);
-  const shouldConfigurePm2 = config.remote.protocol === 'ssh' && processCode === null;
+  const pendingStartArguments = pendingPm2StartArguments(config);
+  const shouldCreatePm2 = processCode === null && pendingStartArguments !== null;
+  const shouldConfigurePm2 = config.remote.protocol === 'ssh'
+    && processCode === null && !shouldCreatePm2;
   const commands = postDeployCommands(config);
 
   if (plan.pendingCommits.length === 0) {
@@ -172,10 +236,12 @@ async function runPush(options = {}) {
       `backup_${formatTimestamp(dateObject)}.${config.backup.format}`,
     );
     logWarn('DRY RUN: nenhuma conexão será realizada e nenhum arquivo será alterado.');
+    if (serverName) logInfo(`Servidor: ${serverName}`);
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
     logInfo(`Backup simulado: ${backupFile}`);
     if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 start ${processCode} depois do deploy.`);
-    if (shouldConfigurePm2) logInfo('PM2: após o primeiro deploy, solicitará a seleção ou criação do processo.');
+    if (shouldCreatePm2) logInfo('PM2: criará o processo configurado no init após concluir o deploy.');
+    if (shouldConfigurePm2) logInfo('PM2: após o deploy, solicitará a seleção ou criação do processo.');
     for (const command of commands) logInfo(`Comando pós-deploy: ${command} (em ${deployRoot})`);
     logInfo(`Arquivos que seriam enviados (${plan.uploadFiles.length}):`);
     for (const filePath of plan.uploadFiles) {
@@ -192,6 +258,7 @@ async function runPush(options = {}) {
       backupFile,
       commitIds: plan.pendingCommits.map((commit) => commit.id),
       firstPush: plan.firstPush,
+      server: serverName,
     };
   }
 
@@ -201,6 +268,7 @@ async function runPush(options = {}) {
   let pm2CreatedDuringPush = false;
   const uploadedFiles = [];
   const deletedFiles = [];
+  const progress = options.progress || new ProgressBar('Push');
   try {
     client = await clientFactory(config);
     if (processCode) {
@@ -209,29 +277,48 @@ async function runPush(options = {}) {
       pm2Stopped = true;
     }
     backupFile = await backupCreator(client, config);
+    const totalFiles = plan.uploadFiles.length + plan.deleteFiles.length;
+    progress.start(totalFiles);
 
     for (const filePath of plan.uploadFiles) {
       const localPath = path.resolve(cwd, ...filePath.split('/'));
       await client.uploadFile(localPath, remoteFilePath(deployRoot, plan.uploadTargets[filePath]));
       uploadedFiles.push(filePath);
+      progress.update(uploadedFiles.length + deletedFiles.length);
     }
     for (const filePath of plan.deleteFiles) {
       await client.deleteFile(remoteFilePath(deployRoot, plan.deleteTargets[filePath]));
       deletedFiles.push(filePath);
+      progress.update(uploadedFiles.length + deletedFiles.length);
     }
+    progress.finish();
 
     await runPostDeployCommands(client, config, deployRoot, commands);
 
-    if (shouldConfigurePm2) {
+    if (shouldCreatePm2) {
+      logSuccess('Deploy dos arquivos concluído. Criando o processo PM2 configurado no init.');
+      const previousProcesses = await readPm2Processes(client);
+      const prompt = options.prompt || await loadPrompt();
+      processCode = await createPm2Process(
+        client, prompt, previousProcesses, pendingStartArguments, {
+          commandBuilder: (command) => buildPostDeployCommand(config, deployRoot, command),
+        },
+      );
+      pm2CreatedDuringPush = true;
+      saveSelectedPm2(config, { process: processCode });
+      await saveConfig(cwd, config);
+      logSuccess(`Processo PM2 criado e salvo no projeto: ${processCode}`);
+    } else if (shouldConfigurePm2) {
       logSuccess('Deploy dos arquivos concluído. Agora configure o processo PM2.');
       const prompt = options.prompt || await loadPrompt();
       const selection = await selectPm2Process(client, prompt, {
         writeOutput: options.writeOutput,
         withMetadata: true,
+        remoteOs: config.remote.os,
       });
       processCode = selection.id;
       pm2CreatedDuringPush = selection.created;
-      config.pm2 = { process: processCode };
+      saveSelectedPm2(config, { process: processCode });
       await saveConfig(cwd, config);
       logSuccess(`Processo PM2 salvo no projeto: ${processCode}`);
     }
@@ -251,10 +338,25 @@ async function runPush(options = {}) {
     });
 
     const pendingIds = new Set(commitIds);
+    const selectedServers = configuredServerNames(config);
     const nextState = {
       ...state,
-      commits: state.commits.map((commit) => pendingIds.has(commit.id) ? { ...commit, pushed: true } : commit),
+      commits: state.commits.map((commit) => {
+        if (!pendingIds.has(commit.id)) return commit;
+        if (!serverName) return { ...commit, pushed: true };
+        const pushedTo = [...new Set([...(commit.pushedTo || []), serverName])];
+        const pushed = selectedServers.every((name) => pushedTo.some(
+          (target) => target.toLowerCase() === name.toLowerCase(),
+        ));
+        return { ...commit, pushedTo, pushed };
+      }),
       lastPush: { date, backupFile, commitIds },
+      ...(serverName ? {
+        lastPushes: {
+          ...(state.lastPushes || {}),
+          [serverName]: { date, backupFile, commitIds },
+        },
+      } : {}),
     };
     await saveState(cwd, nextState);
 
@@ -269,8 +371,12 @@ async function runPush(options = {}) {
     logInfo(`Arquivos deletados: ${deletedFiles.length}`);
     logInfo(`Backup: ${backupFile}`);
     logInfo(`Horário: ${date}`);
-    return { uploadedFiles, deletedFiles, backupFile, date, commitIds, firstPush: plan.firstPush };
+    return {
+      uploadedFiles, deletedFiles, backupFile, date, commitIds,
+      firstPush: plan.firstPush, server: serverName,
+    };
   } catch (error) {
+    progress.stop();
     if (client && pm2Stopped) {
       try {
         logWarn(`O deploy falhou; tentando iniciar novamente o processo PM2: ${processCode}`);
@@ -302,13 +408,19 @@ const command = new Command('push')
   .alias('deploy')
   .description('Envia as alterações ao servidor remoto')
   .option('--dry-run', 'simula o deploy sem conectar ou alterar arquivos remotos')
-  .action((commandOptions) => runPush({ dryRun: commandOptions.dryRun }));
+  .option('--server <name>', 'servidor selecionado no jw init')
+  .action((commandOptions) => runPush({
+    dryRun: commandOptions.dryRun,
+    serverName: commandOptions.server,
+  }));
 
 module.exports = command;
 module.exports.collectPendingChanges = collectPendingChanges;
+module.exports.commitWasPushedTo = commitWasPushedTo;
 module.exports.deployActor = deployActor;
 module.exports.preflightLocalFiles = preflightLocalFiles;
 module.exports.pm2Process = pm2Process;
+module.exports.pendingPm2StartArguments = pendingPm2StartArguments;
 module.exports.postDeployCommands = postDeployCommands;
 module.exports.buildPostDeployCommand = buildPostDeployCommand;
 module.exports.remoteDeployRoot = remoteDeployRoot;
@@ -316,4 +428,6 @@ module.exports.remoteFilePath = remoteFilePath;
 module.exports.runPm2Command = runPm2Command;
 module.exports.runPostDeployCommands = runPostDeployCommands;
 module.exports.runPush = runPush;
+module.exports.saveSelectedPm2 = saveSelectedPm2;
+module.exports.selectPushServer = selectPushServer;
 module.exports.safeRelativePath = safeRelativePath;
