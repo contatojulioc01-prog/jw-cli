@@ -22,7 +22,7 @@ function initAnswers() {
   return {
     protocol: 'ssh', host: 'server', port: 22, user: 'deploy',
     authType: 'password', password: 'secret', remotePath: '/apps',
-    backupFolder: 'BKP', backupFormat: 'tar.gz', manifestFile: 'jw-deploys.json',
+    backupFolder: 'BKP', manifestFile: 'jw-deploys.json',
     identityName: 'Dev', deployPath: '.', deployFolder: 'publish',
     postDeployNpmInstall: false, hasCustomPostDeployCommand: false,
   };

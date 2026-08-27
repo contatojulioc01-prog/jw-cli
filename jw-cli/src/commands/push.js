@@ -131,7 +131,7 @@ function commitWasPushedTo(commit, serverName) {
 
 function collectPendingChanges(state, deployPaths = ['.'], serverName) {
   const pendingCommits = state.commits.filter((commit) => !commitWasPushedTo(commit, serverName));
-  if (pendingCommits.length === 0) return { pendingCommits, uploadFiles: [], deleteFiles: [], firstPush: false };
+  if (pendingCommits.length === 0) return { pendingCommits, uploadFiles: [], deleteFiles: [], backupRemotePaths: [], firstPush: false };
 
   const serverLastPush = serverName && state.lastPushes && state.lastPushes[serverName];
   const firstPush = !(serverName ? serverLastPush : state.lastPush)
@@ -146,12 +146,14 @@ function collectPendingChanges(state, deployPaths = ['.'], serverName) {
   const deleteRemotePaths = diff.deleted.sort();
   const uploadFiles = uploadRemotePaths.map((remotePath) => safeRelativePath(current.sources[remotePath]));
   const deleteFiles = deleteRemotePaths.map((remotePath) => safeRelativePath(previous.sources[remotePath]));
+  const backupRemotePaths = Object.keys(previous.hashes).sort();
   return {
     pendingCommits,
     uploadFiles,
     deleteFiles,
     uploadTargets: Object.fromEntries(uploadRemotePaths.map((remotePath) => [current.sources[remotePath], remotePath])),
     deleteTargets: Object.fromEntries(deleteRemotePaths.map((remotePath) => [previous.sources[remotePath], remotePath])),
+    backupRemotePaths,
     firstPush,
   };
 }
@@ -278,7 +280,9 @@ async function runPush(options = {}) {
       pm2Stopped = true;
     }
     logInfo('Criando backup de segurança no servidor...');
-    backupFile = await backupCreator(client, config);
+    const backupFileList = plan.backupRemotePaths.map((rel) => remoteFilePath(deployRoot, rel));
+    backupFile = await backupCreator(client, config, { fileList: backupFileList });
+
     const totalFiles = plan.uploadFiles.length + plan.deleteFiles.length;
     logInfo('Iniciando transferência de arquivos...');
     progress.start(totalFiles);

@@ -30,17 +30,27 @@ function powerShellQuote(value) {
   return `${singleQuote}${String(value).split(singleQuote).join(singleQuote + singleQuote)}${singleQuote}`;
 }
 
-function buildLinuxCommand(config, backupName) {
+function buildLinuxCommand(config, backupName, listFilePath) {
   const root = config.remote.remotePath.replace(/\\/g, '/');
   const folder = config.backup.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const destination = `${folder}/${backupName}`;
+  if (listFilePath) {
+    const listQ = shellQuote(listFilePath);
+    const destQ = shellQuote(`${root}/${destination}`);
+    const mkdirCmd = `mkdir -p ${shellQuote(`${root}/${folder}`)})`;
+    const cleanQ = shellQuote(listFilePath);
+    if (config.backup.format === 'zip') {
+      return `mkdir -p ${shellQuote(`${root}/${folder}`)} && cat ${listQ} | zip -@ ${destQ} && rm -f ${cleanQ}`;
+    }
+    return `mkdir -p ${shellQuote(`${root}/${folder}`)} && tar -czf ${destQ} -T ${listQ} && rm -f ${cleanQ}`;
+  }
   if (config.backup.format === 'zip') {
     return `cd ${shellQuote(root)} && mkdir -p ${shellQuote(folder)} && zip -r ${shellQuote(destination)} . -x ${shellQuote(`${folder}/*`)}`;
   }
   return `cd ${shellQuote(root)} && mkdir -p ${shellQuote(folder)} && tar --exclude=${shellQuote(`./${folder}`)} --exclude=${shellQuote(`./${folder}/*`)} -czf ${shellQuote(destination)} .`;
 }
 
-function buildWindowsCommand(config, backupName) {
+function buildWindowsCommand(config, backupName, listFilePath) {
   const root = config.remote.remotePath;
   const backupDirectory = `${root.replace(/[\\/]+$/, '')}\\${config.backup.folder}`;
   const destination = `${backupDirectory}\\${backupName}`;
@@ -50,7 +60,14 @@ function buildWindowsCommand(config, backupName) {
   const destinationQuoted = powerShellQuote(destination);
   const setup = `$ErrorActionPreference='Stop'; $root=${rootQuoted}; $backupDir=${directoryQuoted}; New-Item -ItemType Directory -Path $backupDir -Force | Out-Null; `;
   let script;
-  if (config.backup.format === 'zip') {
+  if (listFilePath) {
+    const listQ = powerShellQuote(listFilePath);
+    if (config.backup.format === 'zip') {
+      script = `${setup}$files=Get-Content ${listQ}; Compress-Archive -Path $files -DestinationPath ${destinationQuoted} -Force; Remove-Item -LiteralPath ${listQ} -Force`;
+    } else {
+      script = `${setup}tar.exe -czf ${destinationQuoted} -T ${listQ}; Remove-Item -LiteralPath ${listQ} -Force`;
+    }
+  } else if (config.backup.format === 'zip') {
     const archive = `$items=Get-ChildItem -LiteralPath $root -Force | Where-Object { $_.Name -ne ${folderQuoted} }; Compress-Archive -Path $items.FullName -DestinationPath ${destinationQuoted} -Force`;
     script = `${setup}${archive}`;
   } else {
@@ -146,11 +163,36 @@ async function createBackup(remoteClient, jwConfig, options = {}) {
     if (!jwConfig || !jwConfig.remote || !jwConfig.backup) throw new Error('configuração de backup incompleta no arquivo .jw');
     if (!['zip', 'tar.gz'].includes(jwConfig.backup.format)) throw new Error(`formato de backup não suportado: ${jwConfig.backup.format}`);
     const backup = await chooseBackup(remoteClient, jwConfig, options.now ? options.now() : new Date());
+    const fileList = options.fileList || null;
+
+    // Se a lista de arquivos estiver vazia (primeiro push), cria backup vazio
+    if (fileList && fileList.length === 0) {
+      logWarn('Primeiro push: nenhum arquivo anterior para incluir no backup. Criando backup inicial vazio.');
+      return await createLocalFallback(remoteClient, jwConfig, backup);
+    }
 
     if (jwConfig.remote.protocol === 'ssh') {
+      let listFilePath = null;
+      if (fileList) {
+        // Enviar arquivo de lista temporário para o servidor
+        const folder = jwConfig.backup.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+        const root = jwConfig.remote.remotePath.replace(/\\/g, '/');
+        listFilePath = joinRemote(root, folder, `_jw-backup-list-${Date.now()}.txt`);
+        const listContent = fileList.join('\n') + '\n';
+        const mkdirResult = await remoteClient.execCommand(
+          jwConfig.remote.os === 'windows'
+            ? `powershell -NoProfile -NonInteractive -Command "New-Item -ItemType Directory -Path ${powerShellQuote(`${jwConfig.remote.remotePath}\\${jwConfig.backup.folder}`)} -Force | Out-Null"`
+            : `mkdir -p ${shellQuote(joinRemote(root, folder))}`,
+        );
+        if (mkdirResult && mkdirResult.code !== 0) throw new Error(`Falha ao criar pasta de backup: ${mkdirResult.stderr || mkdirResult.stdout}`);
+        await remoteClient.uploadFile(
+          Buffer.from(listContent),
+          listFilePath,
+        );
+      }
       const command = jwConfig.remote.os === 'windows'
-        ? buildWindowsCommand(jwConfig, backup.name)
-        : buildLinuxCommand(jwConfig, backup.name);
+        ? buildWindowsCommand(jwConfig, backup.name, listFilePath)
+        : buildLinuxCommand(jwConfig, backup.name, listFilePath);
       try {
         const result = await remoteClient.execCommand(command);
         if (result.code === 0) return backup.remotePath;

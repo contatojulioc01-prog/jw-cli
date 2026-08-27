@@ -104,7 +104,6 @@ function buildRemotePathQuestions(servers) {
 function buildQuestions(server = { protocol: 'ssh' }) {
   return [
     { type: 'input', name: 'backupFolder', message: 'Nome da pasta de backup:', default: 'BKP', validate: required, filter: (value) => String(value).trim() },
-    { type: 'list', name: 'backupFormat', message: 'Formato do backup:', choices: ['zip', 'tar.gz'], default: 'tar.gz' },
     { type: 'input', name: 'manifestFile', message: 'Nome do arquivo de manifest:', default: 'jw-deploys.json', validate: required, filter: (value) => String(value).trim() },
     { type: 'input', name: 'identityName', message: 'Nome de quem fará os deploys:', default: os.userInfo().username, validate: required, filter: (value) => String(value).trim() },
     {
@@ -148,7 +147,7 @@ function buildConfig(answers, selectedServers, remotePaths = {}) {
     deployFolder: answers.deployFolder || 'publish',
     postDeployCommands: selectedPostDeployCommands(answers),
     remote,
-    backup: { folder: answers.backupFolder, format: answers.backupFormat },
+    backup: { folder: answers.backupFolder, format: 'tar.gz' },
     manifestFile: answers.manifestFile,
     identity: { name: answers.identityName || os.userInfo().username },
   };
@@ -344,7 +343,7 @@ async function runInit(options = {}) {
   const { serverNames } = await prompt([{
     type: 'checkbox', name: 'serverNames', message: 'Quais servidores este projeto poderá utilizar?',
     choices: globalConfig.servers.map((server) => ({
-      name: `${server.name} (${server.protocol}://${server.host}:${server.port} · ${server.os || 'OS não definido'})`,
+      name: `${server.name} (${server.host}:${server.port} · ${server.os || 'OS não definido'})`,
       value: server.name,
     })),
     validate: (values) => values.length > 0 ? true : 'Selecione pelo menos um servidor.',
@@ -362,8 +361,7 @@ async function runInit(options = {}) {
     server.name,
     remotePathAnswers[`remotePath_${index}`],
   ]));
-  const questionProtocol = selectedServers.every((server) => server.protocol === 'ssh') ? 'ssh' : 'ftp';
-  const answers = await prompt(buildQuestions({ protocol: questionProtocol }));
+  const answers = await prompt(buildQuestions({ protocol: 'ssh' }));
   const config = buildConfig(answers, selectedServers, remotePaths);
   const connections = [];
   config.pm2ByServer = {};

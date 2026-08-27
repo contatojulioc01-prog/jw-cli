@@ -10,7 +10,7 @@ test('init usa servidor global e não pergunta credenciais novamente', () => {
     assert.equal(questions.some((question) => question.name === name), false);
   }
   assert.equal(questions.some((question) => question.name === 'remotePath'), false);
-  assert.equal(questions.find((question) => question.name === 'backupFormat').default, 'tar.gz');
+  assert.equal(questions.some((question) => question.name === 'backupFormat'), false);
   assert.equal(questions.find((question) => question.name === 'deployFolder').default, 'publish');
   assert.equal(questions.find((question) => question.name === 'hasCustomPostDeployCommand').choices[0].name, 'S - Sim');
   assert.deepEqual(POST_DEPLOY_COMMANDS.map(({ command }) => command), ['npm i']);
@@ -32,7 +32,7 @@ test('init salva pasta de destino e processo PM2', () => {
     user: 'deploy', os: 'windows', auth: { type: 'password', password: 'secret' },
   };
   const config = buildConfig({
-    remotePath: '/app', os: 'linux', backupFolder: 'BKP', backupFormat: 'tar.gz',
+    remotePath: '/app', os: 'linux', backupFolder: 'BKP',
     manifestFile: 'jw-deploys.json', identityName: 'Dev', deployPath: 'project/backend/API/publish',
     deployFolder: 'api-prod', pm2Process: 'controles-api',
     postDeployNpmInstall: true,
