@@ -1,0 +1,27 @@
+{
+  "services": [
+    {
+      "name": "Backend",
+      "workingDirectory": "./backend",
+      "startCommand": "dotnet run",
+      "buildCommand": "dotnet publish -c Release"
+    },
+    {
+      "name": "Frontend",
+      "workingDirectory": "./frontend",
+      "startCommand": "npm run start",
+      "buildCommand": "npm run build"
+    },
+    {
+      "name": "Deploy",
+      "workingDirectory": "./",
+      "CommitCommand": "jw commit -m {random}",
+      "pushDEVCommand": "jw push --server DEV",
+      "pushPRODCommand": "jw push --server PROD",
+      "diffCommand": "jw diff",
+      "logCommand": "jw log",
+      "statusCommand": "jw status",
+      "DryR unDevCommand": "jw push --server DEV --dry-run"
+    }
+  ]
+}

@@ -1,5 +1,13 @@
 # Histórico de alterações
 
+## 0.1.1
+
+- exibição do backup configurado na árvore do projeto;
+- indicação visual quando o backup está desativado;
+- suporte ao novo fluxo do `jw init`, com backup opcional e formato `tar.gz`;
+- pacote atualizado com o fluxo de reinício do PM2 após o push;
+- correção do envio da lista de arquivos usada pelo backup seletivo via SSH.
+
 ## 0.1.0
 
 - barra lateral JW Deploy;

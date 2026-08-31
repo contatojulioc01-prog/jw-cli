@@ -68,6 +68,11 @@ class JwTreeProvider {
             description: state.pm2,
             icon: 'pulse',
           }),
+          new JwItem(this.vscode, 'Backup', {
+            description: state.backup,
+            icon: state.backup === 'Desativado' ? 'circle-slash' : 'archive',
+            command: 'jw.showProjectConfig',
+          }),
           new JwItem(this.vscode, 'Commits pendentes', {
             description: String(state.pendingCommits),
             icon: state.pendingCommits ? 'cloud-upload' : 'pass-filled',

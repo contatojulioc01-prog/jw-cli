@@ -30,9 +30,12 @@ try {
 
     $nodePath = Join-Path $staging 'node.exe'
     $entryPoint = Join-Path $staging 'app\bin\jw.js'
-    if (-not (Test-Path -LiteralPath $nodePath) -or -not (Test-Path -LiteralPath $entryPoint)) {
+    $packagePath = Join-Path $staging 'app\package.json'
+    if (-not (Test-Path -LiteralPath $nodePath) -or -not (Test-Path -LiteralPath $entryPoint) -or -not (Test-Path -LiteralPath $packagePath)) {
         throw 'O payload do JW CLI está incompleto.'
     }
+    $packageVersion = (Get-Content -LiteralPath $packagePath -Raw | ConvertFrom-Json).version
+    if ([string]::IsNullOrWhiteSpace($packageVersion)) { throw 'A versão do JW CLI não foi encontrada no payload.' }
 
     $launcher = @'
 @echo off
@@ -62,7 +65,7 @@ Start-Process cmd.exe -WindowStyle Hidden -ArgumentList '/c', "timeout /t 2 /nob
         $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JWCLI'
         New-Item -Path $uninstallKey -Force | Out-Null
         New-ItemProperty -Path $uninstallKey -Name DisplayName -Value 'JW CLI' -PropertyType String -Force | Out-Null
-        New-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '0.1.0' -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value $packageVersion -PropertyType String -Force | Out-Null
         New-ItemProperty -Path $uninstallKey -Name Publisher -Value 'JW CLI' -PropertyType String -Force | Out-Null
         $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallRoot 'uninstall.ps1')`""
         New-ItemProperty -Path $uninstallKey -Name UninstallString -Value $uninstallCommand -PropertyType String -Force | Out-Null

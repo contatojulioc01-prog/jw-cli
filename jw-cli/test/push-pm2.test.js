@@ -93,6 +93,43 @@ test('push para o PM2 e envia o conteúdo para a pasta remota escolhida', async 
   }
 });
 
+test('push sem backup ainda envia os arquivos e reinicia o PM2', async () => {
+  const root = await createProject();
+  const configPath = path.join(root, '.jw');
+  const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+  config.backup.enabled = false;
+  await fs.writeFile(configPath, JSON.stringify(config));
+  const events = [];
+  let manifestInfo;
+  const client = {
+    execCommand: async (command) => { events.push(command); return { code: 0 }; },
+    uploadFile: async (_local, remote) => events.push(`upload ${remote}`),
+    deleteFile: async () => true,
+    disconnect: async () => events.push('disconnect'),
+  };
+  try {
+    const result = await runPush({
+      cwd: root,
+      clientFactory: async () => client,
+      backupCreator: async () => { throw new Error('backup não deveria ser criado'); },
+      manifestAppender: async (_client, _config, info) => {
+        manifestInfo = info;
+        events.push('manifest');
+      },
+    });
+
+    assert.equal(result.backupFile, undefined);
+    assert.equal(manifestInfo.backupFile, null);
+    assert.deepEqual(events, [
+      'pm2 stop controles-api', 'upload /apps/api-prod/api.dll',
+      `cd '/apps/api-prod' && npm i`, `cd '/apps/api-prod' && npm run build`,
+      'manifest', 'pm2 start controles-api', 'disconnect',
+    ]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('primeiro push cria o PM2 pendente somente depois do deploy', async () => {
   const root = await createProject({ withPm2: false });
   const events = [];

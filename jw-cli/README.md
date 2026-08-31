@@ -8,7 +8,7 @@ Consulte o [Guia completo de instalação e uso](../docs/GUIA_COMPLETO.md).
 
 - Node.js 20 ou mais recente
 - Acesso SSH ou FTP ao servidor
-- Para backup remoto rápido via SSH: `zip` ou `tar` no Linux, ou PowerShell no Windows
+- Para backup remoto rápido via SSH: `tar` no Linux ou `tar.exe` no Windows
 
 ```bash
 npm install
@@ -35,7 +35,7 @@ jw push --dry-run
 jw push
 ```
 
-O `jw config` cadastra ou edita servidores globais em `%APPDATA%\jw\config.json`, incluindo o sistema operacional de cada servidor. É possível manter vários servidores nesse arquivo. O `jw init` mostra uma lista para marcar um ou mais servidores, solicita um caminho remoto próprio para cada servidor marcado e continua com pasta de destino e opções de backup. Para cada servidor SSH, ele mostra `pm2 list` e permite selecionar um processo existente ou configurar um novo. A opção de novo processo salva os argumentos de `pm2 start` no `.jw`, mas não inicia o PM2 durante o init. Quando a pasta publicada contém `ecosystem.config.js`, `ecosystem.config.cjs` ou uma aplicação .NET com `.runtimeconfig.json`, o comando correto é sugerido automaticamente.
+O `jw config` cadastra ou edita servidores globais em `%APPDATA%\jw\config.json`, incluindo o sistema operacional de cada servidor. É possível manter vários servidores nesse arquivo. O `jw init` mostra uma lista para marcar um ou mais servidores, solicita um caminho remoto próprio para cada servidor marcado e pergunta se deve criar um ponto de backup antes dos pushes. Quando habilitado, também solicita a pasta de backup. Para cada servidor SSH, ele mostra `pm2 list` e permite selecionar um processo existente ou configurar um novo. A opção de novo processo salva os argumentos de `pm2 start` no `.jw`, mas não inicia o PM2 durante o init. Quando a pasta publicada contém `ecosystem.config.js`, `ecosystem.config.cjs` ou uma aplicação .NET com `.runtimeconfig.json`, o comando correto é sugerido automaticamente.
 
 ## Comandos
 
@@ -69,7 +69,7 @@ jw config set deployFolder api-prod
 jw config set remoteByServer.produção.remotePath /var/www/minha-app
 jw config set pm2ByServer.produção.process 0
 jw config set postDeployCommands '["npm i","npm run build"]'
-jw config set backup.format '"zip"'
+jw config set backup.enabled false
 ```
 
 Textos comuns, como caminhos, podem ser informados sem aspas JSON. Host, porta, usuário e autenticação são alterados pelo assistente `jw config`, não por `config set`.
@@ -101,6 +101,7 @@ Exemplo de configuração de projeto:
     }
   },
   "backup": {
+    "enabled": true,
     "folder": "BKP",
     "format": "tar.gz"
   },
@@ -172,15 +173,15 @@ node_modules/
 
 O estado local fica em `.jwdata/state.json`. Não há staging separado: `jw commit` registra de uma vez todos os arquivos não ignorados. O conteúdo usado por `jw diff` é deduplicado por SHA-256 em `.jwdata/objects/`. Para commits antigos, o CLI mostra os hashes quando o conteúdo anterior não estiver disponível.
 
-Antes de modificar o servidor, `jw push` cria um backup em:
+Quando o ponto de backup está habilitado, antes de modificar o servidor o `jw push` cria um arquivo em:
 
 ```text
 <remotePath>/<backup.folder>/backup_AAAAMMDD_HHmmss.tar.gz
 ```
 
-O formato também pode ser `zip`. Via SSH, a compactação é tentada no servidor. Via FTP, ou quando o compactador remoto não está disponível, o conteúdo é baixado para uma pasta temporária, compactado localmente e reenviado. A pasta de backups nunca é incluída dentro do próprio backup.
+O único formato gerado é `tar.gz`, e somente o conteúdo remoto correspondente aos `deployPath` entra no arquivo. Via SSH, a compactação é tentada no servidor. Via FTP, ou quando o compactador remoto não está disponível, esses arquivos são baixados para uma pasta temporária, compactados localmente e reenviados.
 
-Se o backup falhar, o deploy é abortado antes dos uploads. Se a conexão cair durante o envio, os commits permanecem pendentes e o CLI lista os arquivos que chegaram a ser enviados.
+Se o backup estiver habilitado e falhar, o deploy é abortado antes dos uploads. Se a conexão cair durante o envio, os commits permanecem pendentes e o CLI lista os arquivos que chegaram a ser enviados.
 
 Cada deploy bem-sucedido é adicionado ao manifest configurado por `manifestFile`, contendo data, commits, backup, contagens de arquivos, protocolo e `deployedBy`. O nome vem de `identity.name`; o fallback é `JW_DEPLOY_USER` e depois o usuário do sistema.
 
@@ -189,7 +190,7 @@ Cada deploy bem-sucedido é adicionado ao manifest configurado por `manifestFile
 O identificador pode ser o nome do arquivo, o caminho dentro de `BKP` ou o ID completo/prefixo único de um deploy:
 
 ```bash
-jw restore backup_20260824_143000.zip
+jw restore backup_20260824_143000.tar.gz
 jw restore BKP/backup_20260824_143000.tar.gz
 jw restore 1f42a3b0
 ```
@@ -205,7 +206,7 @@ jw prune --older-than 90d --dry-run
 jw prune --older-than 90d
 ```
 
-As unidades aceitas são `h`, `d` e `w`. Somente arquivos no padrão `backup_AAAAMMDD_HHmmss.zip` ou `.tar.gz` são considerados; arquivos manuais e subpastas são ignorados.
+As unidades aceitas são `h`, `d` e `w`. Backups novos usam o padrão `backup_AAAAMMDD_HHmmss.tar.gz`; arquivos ZIP antigos continuam reconhecidos para restauração e limpeza. Arquivos manuais e subpastas são ignorados.
 
 ## Diagnóstico
 

@@ -79,6 +79,10 @@ class SshRemoteClient {
     this.assertConnected();
     const normalized = remotePath.replace(/\\/g, '/');
     await this.ensureDirectory(path.posix.dirname(normalized));
+    if (Buffer.isBuffer(localPath) || localPath instanceof Uint8Array) {
+      await callSftp(this.sftp, 'writeFile', normalized, localPath);
+      return;
+    }
     await callSftp(this.sftp, 'fastPut', localPath, normalized);
   }
 

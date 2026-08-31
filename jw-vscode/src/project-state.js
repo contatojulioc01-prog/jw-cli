@@ -29,6 +29,12 @@ function describePm2(pm2) {
   return 'Não configurado';
 }
 
+function describeBackup(backup) {
+  if (backup && backup.enabled === false) return 'Desativado';
+  const folder = backup && backup.folder || 'BKP';
+  return `Ativado · ${folder} · tar.gz`;
+}
+
 function readProjectState(rootPath, env = process.env) {
   if (!rootPath) return { hasWorkspace: false, initialized: false };
   const config = readJson(path.join(rootPath, '.jw'));
@@ -81,12 +87,14 @@ function readProjectState(rootPath, env = process.env) {
     os: systems.join(' · ') || config.remote && config.remote.os || 'Não definido',
     protocol: config.remote && config.remote.protocol,
     pm2: pm2Entries.join(' · '),
+    backup: describeBackup(config.backup),
     pendingCommits: pendingCommitCount(state),
     globalServers: globalServers.length,
   };
 }
 
 module.exports = {
+  describeBackup,
   describePm2,
   globalConfigPath,
   pendingCommitCount,

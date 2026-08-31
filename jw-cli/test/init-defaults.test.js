@@ -11,6 +11,11 @@ test('init usa servidor global e não pergunta credenciais novamente', () => {
   }
   assert.equal(questions.some((question) => question.name === 'remotePath'), false);
   assert.equal(questions.some((question) => question.name === 'backupFormat'), false);
+  assert.equal(questions.find((question) => question.name === 'backupEnabled').default, true);
+  assert.equal(
+    questions.find((question) => question.name === 'backupFolder').when({ backupEnabled: false }),
+    false,
+  );
   assert.equal(questions.find((question) => question.name === 'deployFolder').default, 'publish');
   assert.equal(questions.find((question) => question.name === 'hasCustomPostDeployCommand').choices[0].name, 'S - Sim');
   assert.deepEqual(POST_DEPLOY_COMMANDS.map(({ command }) => command), ['npm i']);
@@ -49,4 +54,18 @@ test('init salva pasta de destino e processo PM2', () => {
   });
   assert.deepEqual(config.deployPath, ['project/backend/API/publish']);
   assert.deepEqual(config.postDeployCommands, ['npm i', 'node scripts/warm-cache.js']);
+  assert.deepEqual(config.backup, { enabled: true, folder: 'BKP', format: 'tar.gz' });
+});
+
+test('init permite desativar o ponto de backup e mantém tar.gz como formato único', () => {
+  const config = buildConfig({
+    remotePath: '/app', backupEnabled: false,
+    manifestFile: 'jw-deploys.json', identityName: 'Dev', deployPath: 'publish',
+    deployFolder: 'api',
+  }, {
+    name: 'produção', protocol: 'ssh', host: 'server', port: 22,
+    user: 'deploy', os: 'linux', auth: { type: 'password', password: 'secret' },
+  });
+
+  assert.deepEqual(config.backup, { enabled: false, folder: 'BKP', format: 'tar.gz' });
 });

@@ -103,7 +103,16 @@ function buildRemotePathQuestions(servers) {
 
 function buildQuestions(server = { protocol: 'ssh' }) {
   return [
-    { type: 'input', name: 'backupFolder', message: 'Nome da pasta de backup:', default: 'BKP', validate: required, filter: (value) => String(value).trim() },
+    {
+      type: 'list', name: 'backupEnabled',
+      message: 'Deseja criar um ponto de backup antes de cada push?',
+      choices: YES_NO_CHOICES, default: true,
+    },
+    {
+      type: 'input', name: 'backupFolder', message: 'Pasta onde os backups serão salvos:',
+      default: 'BKP', validate: required, filter: (value) => String(value).trim(),
+      when: (answers) => answers.backupEnabled === true,
+    },
     { type: 'input', name: 'manifestFile', message: 'Nome do arquivo de manifest:', default: 'jw-deploys.json', validate: required, filter: (value) => String(value).trim() },
     { type: 'input', name: 'identityName', message: 'Nome de quem fará os deploys:', default: os.userInfo().username, validate: required, filter: (value) => String(value).trim() },
     {
@@ -142,12 +151,17 @@ function buildConfig(answers, selectedServers, remotePaths = {}) {
       user: answers.user, auth, remotePath: answers.remotePath, os: answers.os,
     };
   }
+  const backupEnabled = answers.backupEnabled !== false;
   const config = {
     deployPath: parseDeployPaths(answers.deployPath === undefined ? ['.'] : answers.deployPath),
     deployFolder: answers.deployFolder || 'publish',
     postDeployCommands: selectedPostDeployCommands(answers),
     remote,
-    backup: { folder: answers.backupFolder, format: 'tar.gz' },
+    backup: {
+      enabled: backupEnabled,
+      folder: answers.backupFolder || 'BKP',
+      format: 'tar.gz',
+    },
     manifestFile: answers.manifestFile,
     identity: { name: answers.identityName || os.userInfo().username },
   };

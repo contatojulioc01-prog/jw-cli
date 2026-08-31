@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const test = require('node:test');
 const {
-  describePm2, globalConfigPath, pendingCommitCount, readProjectState,
+  describeBackup, describePm2, globalConfigPath, pendingCommitCount, readProjectState,
 } = require('../src/project-state');
 const {
   cleanAnsi, installedWindowsCli, shellQuote,
@@ -23,6 +23,7 @@ test('readProjectState resume servidor, destino, PM2 e commits pendentes', () =>
     deployFolder: 'api',
     remote: { remotePath: '/home/deploys', os: 'linux' },
     pm2: { process: 7 },
+    backup: { enabled: true, folder: 'backups', format: 'tar.gz' },
   }));
   fs.writeFileSync(path.join(root, '.jwdata', 'state.json'), JSON.stringify({
     commits: [
@@ -43,6 +44,7 @@ test('readProjectState resume servidor, destino, PM2 e commits pendentes', () =>
   assert.equal(state.destination, '/home/deploys/api');
   assert.equal(state.os, 'produção: linux');
   assert.equal(state.pm2, 'Processo 7');
+  assert.equal(state.backup, 'Ativado · backups · tar.gz');
   assert.equal(state.pendingCommits, 2);
   assert.equal(state.globalServers, 2);
 });
@@ -88,6 +90,8 @@ test('readProjectState mostra o caminho remoto de cada servidor selecionado', ()
 });
 
 test('helpers descrevem PM2, commits e caminhos globais', () => {
+  assert.equal(describeBackup({ enabled: false }), 'Desativado');
+  assert.equal(describeBackup(), 'Ativado · BKP · tar.gz');
   assert.equal(describePm2({ startArguments: 'ecosystem.config.js' }), 'Será criado no primeiro deploy');
   assert.equal(describePm2(), 'Não configurado');
   assert.equal(pendingCommitCount({ commits: [{ pushed: false }, { pushed: true }] }), 1);

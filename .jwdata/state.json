@@ -1,5 +1,5 @@
 {
-  "lastCommit": "ac3b05f1-9fad-4fc8-b3d5-cad51e67550b",
+  "lastCommit": "7d620fdc-9410-4b0b-af9c-475c8309bca2",
   "commits": [
     {
       "id": "ac3b05f1-9fad-4fc8-b3d5-cad51e67550b",
@@ -18,6 +18,26 @@
         "dist/extensions/jw-deploy.vsix": "0c1f1ac0092c87933b70310f28ae09807e5aad4953a9448ede98043d25578f5e",
         "dist/installers/JW-CLI-Setup-Windows11-x64.exe": "04f54ceb013fc1abd53eee090afd8ae56d9f4b291a7435aefd0a305550b243a4",
         "dist/installers/JW-Server-Setup-2019-x64.exe": "05f366f8886a2b155a66f01256569ba21160c97a3f5cae003b2685cdbe4b60a4"
+      },
+      "pushed": false,
+      "pushedTo": []
+    },
+    {
+      "id": "7d620fdc-9410-4b0b-af9c-475c8309bca2",
+      "date": "2026-08-28T15:09:21.472Z",
+      "message": "Aqvr0h",
+      "changes": {
+        "added": [],
+        "modified": [
+          "dist/installers/JW-CLI-Setup-Windows11-x64.exe",
+          "dist/installers/JW-Server-Setup-2019-x64.exe"
+        ],
+        "deleted": []
+      },
+      "snapshot": {
+        "dist/extensions/jw-deploy.vsix": "0c1f1ac0092c87933b70310f28ae09807e5aad4953a9448ede98043d25578f5e",
+        "dist/installers/JW-CLI-Setup-Windows11-x64.exe": "2fb066c6dd3153f3acc092c20a0eff76ca8e3460bb6d9c2f05ab73a13fd735eb",
+        "dist/installers/JW-Server-Setup-2019-x64.exe": "14ce0eafb07341cd42df7108c87dd2011be320313510540a13710dd62a891be1"
       },
       "pushed": false,
       "pushedTo": []

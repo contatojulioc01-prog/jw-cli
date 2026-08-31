@@ -20,8 +20,12 @@ function parseManifest(contents) {
 
 function validateDeployInfo(deployInfo) {
   if (!deployInfo || typeof deployInfo !== 'object') throw new Error('dados do deploy ausentes');
-  for (const field of ['id', 'date', 'backupFile', 'protocol', 'deployedBy']) {
+  for (const field of ['id', 'date', 'protocol', 'deployedBy']) {
     if (typeof deployInfo[field] !== 'string' || !deployInfo[field]) throw new Error(`campo obrigatório inválido no deploy: ${field}`);
+  }
+  if (deployInfo.backupFile !== null
+    && (typeof deployInfo.backupFile !== 'string' || !deployInfo.backupFile)) {
+    throw new Error('campo obrigatório inválido no deploy: backupFile');
   }
   if (Number.isNaN(Date.parse(deployInfo.date))) throw new Error('data inválida nos dados do deploy');
   if (!Array.isArray(deployInfo.commitMessages) || deployInfo.commitMessages.some((message) => typeof message !== 'string')) {

@@ -2,7 +2,7 @@
   "name": "jw-deploy",
   "displayName": "JW Deploy",
   "description": "Deploy SSH/FTP, backups e gerenciamento PM2 diretamente no VS Code.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "garotodeprograma",
   "license": "MIT",
   "engines": {

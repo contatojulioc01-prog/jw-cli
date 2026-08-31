@@ -30,27 +30,20 @@ function powerShellQuote(value) {
   return `${singleQuote}${String(value).split(singleQuote).join(singleQuote + singleQuote)}${singleQuote}`;
 }
 
-function buildLinuxCommand(config, backupName, listFilePath) {
+function buildLinuxCommand(config, backupName, listFilePath, sourceRoot = config.remote.remotePath) {
   const root = config.remote.remotePath.replace(/\\/g, '/');
   const folder = config.backup.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const destination = `${folder}/${backupName}`;
   if (listFilePath) {
     const listQ = shellQuote(listFilePath);
     const destQ = shellQuote(`${root}/${destination}`);
-    const mkdirCmd = `mkdir -p ${shellQuote(`${root}/${folder}`)})`;
     const cleanQ = shellQuote(listFilePath);
-    if (config.backup.format === 'zip') {
-      return `mkdir -p ${shellQuote(`${root}/${folder}`)} && cat ${listQ} | zip -@ ${destQ} && rm -f ${cleanQ}`;
-    }
-    return `mkdir -p ${shellQuote(`${root}/${folder}`)} && tar -czf ${destQ} -T ${listQ} && rm -f ${cleanQ}`;
-  }
-  if (config.backup.format === 'zip') {
-    return `cd ${shellQuote(root)} && mkdir -p ${shellQuote(folder)} && zip -r ${shellQuote(destination)} . -x ${shellQuote(`${folder}/*`)}`;
+    return `mkdir -p ${shellQuote(`${root}/${folder}`)} && tar -C ${shellQuote(sourceRoot)} -czf ${destQ} -T ${listQ} && rm -f ${cleanQ}`;
   }
   return `cd ${shellQuote(root)} && mkdir -p ${shellQuote(folder)} && tar --exclude=${shellQuote(`./${folder}`)} --exclude=${shellQuote(`./${folder}/*`)} -czf ${shellQuote(destination)} .`;
 }
 
-function buildWindowsCommand(config, backupName, listFilePath) {
+function buildWindowsCommand(config, backupName, listFilePath, sourceRoot = config.remote.remotePath) {
   const root = config.remote.remotePath;
   const backupDirectory = `${root.replace(/[\\/]+$/, '')}\\${config.backup.folder}`;
   const destination = `${backupDirectory}\\${backupName}`;
@@ -62,14 +55,7 @@ function buildWindowsCommand(config, backupName, listFilePath) {
   let script;
   if (listFilePath) {
     const listQ = powerShellQuote(listFilePath);
-    if (config.backup.format === 'zip') {
-      script = `${setup}$files=Get-Content ${listQ}; Compress-Archive -Path $files -DestinationPath ${destinationQuoted} -Force; Remove-Item -LiteralPath ${listQ} -Force`;
-    } else {
-      script = `${setup}tar.exe -czf ${destinationQuoted} -T ${listQ}; Remove-Item -LiteralPath ${listQ} -Force`;
-    }
-  } else if (config.backup.format === 'zip') {
-    const archive = `$items=Get-ChildItem -LiteralPath $root -Force | Where-Object { $_.Name -ne ${folderQuoted} }; Compress-Archive -Path $items.FullName -DestinationPath ${destinationQuoted} -Force`;
-    script = `${setup}${archive}`;
+    script = `${setup}tar.exe -C ${powerShellQuote(sourceRoot)} -czf ${destinationQuoted} -T ${listQ}; Remove-Item -LiteralPath ${listQ} -Force`;
   } else {
     script = `${setup}tar.exe -czf ${destinationQuoted} --exclude=${folderQuoted} -C $root .`;
   }
@@ -119,11 +105,10 @@ async function downloadRemoteDirectory(remoteClient, remoteDirectory, localDirec
 }
 
 async function archiveDirectory(sourceDirectory, archivePath, format) {
+  if (format !== 'tar.gz') throw new Error(`formato de backup não suportado: ${format}. Use tar.gz`);
   await new Promise((resolve, reject) => {
     const output = fs.createWriteStream(archivePath);
-    const archive = format === 'zip'
-      ? archiver('zip', { zlib: { level: 9 } })
-      : archiver('tar', { gzip: true, gzipOptions: { level: 9 } });
+    const archive = archiver('tar', { gzip: true, gzipOptions: { level: 9 } });
     let settled = false;
     const finish = (error) => {
       if (settled) return;
@@ -139,17 +124,31 @@ async function archiveDirectory(sourceDirectory, archivePath, format) {
   });
 }
 
-async function createLocalFallback(remoteClient, config, backup) {
+async function createLocalFallback(remoteClient, config, backup, options = {}) {
   const temporaryRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'jw-backup-'));
   const contentDirectory = path.join(temporaryRoot, 'content');
   const archivePath = path.join(temporaryRoot, backup.name);
   try {
-    await downloadRemoteDirectory(
-      remoteClient,
-      config.remote.remotePath,
-      contentDirectory,
-      config.backup.folder,
-    );
+    const sourceRoot = options.sourceRoot || config.remote.remotePath;
+    if (Array.isArray(options.fileList)) {
+      await fsPromises.mkdir(contentDirectory, { recursive: true });
+      for (const filePath of options.fileList) {
+        const normalized = String(filePath).replace(/\\/g, '/');
+        if (!normalized || path.posix.isAbsolute(normalized) || normalized.split('/').includes('..')) {
+          throw new Error(`caminho inseguro na lista de backup: ${filePath}`);
+        }
+        const localPath = path.join(contentDirectory, ...normalized.split('/'));
+        await fsPromises.mkdir(path.dirname(localPath), { recursive: true });
+        await remoteClient.downloadFile(joinRemote(sourceRoot, normalized), localPath);
+      }
+    } else {
+      await downloadRemoteDirectory(
+        remoteClient,
+        sourceRoot,
+        contentDirectory,
+        config.backup.folder,
+      );
+    }
     await archiveDirectory(contentDirectory, archivePath, config.backup.format);
     await remoteClient.uploadFile(archivePath, backup.remotePath);
     return backup.remotePath;
@@ -161,14 +160,20 @@ async function createLocalFallback(remoteClient, config, backup) {
 async function createBackup(remoteClient, jwConfig, options = {}) {
   try {
     if (!jwConfig || !jwConfig.remote || !jwConfig.backup) throw new Error('configuração de backup incompleta no arquivo .jw');
-    if (!['zip', 'tar.gz'].includes(jwConfig.backup.format)) throw new Error(`formato de backup não suportado: ${jwConfig.backup.format}`);
+    if (jwConfig.backup.format !== 'tar.gz') throw new Error(`formato de backup não suportado: ${jwConfig.backup.format}. Use tar.gz`);
     const backup = await chooseBackup(remoteClient, jwConfig, options.now ? options.now() : new Date());
-    const fileList = options.fileList || null;
+    const fileList = options.fileList === undefined ? null : options.fileList.map((filePath) => {
+      const normalized = String(filePath).replace(/\\/g, '/');
+      if (!normalized || path.posix.isAbsolute(normalized) || normalized.split('/').includes('..')) {
+        throw new Error(`caminho inseguro na lista de backup: ${filePath}`);
+      }
+      return normalized;
+    });
 
     // Se a lista de arquivos estiver vazia (primeiro push), cria backup vazio
     if (fileList && fileList.length === 0) {
       logWarn('Primeiro push: nenhum arquivo anterior para incluir no backup. Criando backup inicial vazio.');
-      return await createLocalFallback(remoteClient, jwConfig, backup);
+      return await createLocalFallback(remoteClient, jwConfig, backup, { ...options, fileList });
     }
 
     if (jwConfig.remote.protocol === 'ssh') {
@@ -191,15 +196,11 @@ async function createBackup(remoteClient, jwConfig, options = {}) {
         );
       }
       const command = jwConfig.remote.os === 'windows'
-        ? buildWindowsCommand(jwConfig, backup.name, listFilePath)
-        : buildLinuxCommand(jwConfig, backup.name, listFilePath);
+        ? buildWindowsCommand(jwConfig, backup.name, listFilePath, options.sourceRoot)
+        : buildLinuxCommand(jwConfig, backup.name, listFilePath, options.sourceRoot);
       try {
         const result = await remoteClient.execCommand(command);
         if (result.code === 0) return backup.remotePath;
-        if (jwConfig.backup.format === 'zip' && result.code === 12) {
-          logWarn('Diretório remoto vazio; criando um backup inicial vazio.');
-          return await createLocalFallback(remoteClient, jwConfig, backup);
-        }
         if (!isCommandUnavailable(result)) {
           throw new Error(result.stderr || `comando remoto terminou com código ${result.code}`);
         }
@@ -210,7 +211,7 @@ async function createBackup(remoteClient, jwConfig, options = {}) {
       }
     }
 
-    return await createLocalFallback(remoteClient, jwConfig, backup);
+    return await createLocalFallback(remoteClient, jwConfig, backup, { ...options, fileList });
   } catch (error) {
     throw new Error(`Falha ao criar backup; push abortado: ${error.message}`);
   }

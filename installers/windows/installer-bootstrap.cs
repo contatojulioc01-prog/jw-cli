@@ -8,8 +8,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("JW Installer")]
 [assembly: AssemblyProduct("JW")]
 [assembly: AssemblyCompany("JW CLI")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyFileVersion("0.1.1.0")]
 
 internal static class InstallerBootstrap
 {

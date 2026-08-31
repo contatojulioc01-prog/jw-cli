@@ -17,7 +17,7 @@ if ($SshPort -lt 1 -or $SshPort -gt 65535) { throw 'A porta SSH deve estar entre
 Write-Host 'Plano de provisionamento do JW Server:' -ForegroundColor Cyan
 Write-Host "  Usuário: $DeployUser"
 Write-Host "  Aplicação: $DeployPath"
-Write-Host "  Backups: $(Join-Path $DeployPath 'BKP')"
+Write-Host '  Backups: pasta configurada por projeto no jw init'
 Write-Host "  Porta SSH: $SshPort"
 if ($PlanOnly) { Write-Host 'Modo PlanOnly: nenhuma alteração realizada.' -ForegroundColor Yellow; exit 0 }
 
@@ -53,7 +53,6 @@ if (-not $existingUser) {
 }
 
 New-Item -ItemType Directory -Path $DeployPath -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $DeployPath 'BKP') -Force | Out-Null
 $account = "$env:COMPUTERNAME\$DeployUser"
 $acl = Get-Acl -LiteralPath $DeployPath
 $rule = [Security.AccessControl.FileSystemAccessRule]::new($account, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')

@@ -192,6 +192,7 @@ async function preflightLocalFiles(cwd, uploadFiles) {
 }
 
 function relativeBackupPath(config, backupFile) {
+  if (!backupFile) return null;
   const root = config.remote.remotePath.replace(/\\/g, '/');
   const relative = path.posix.relative(root, backupFile.replace(/\\/g, '/'));
   return relative.startsWith('..') ? backupFile : relative;
@@ -222,6 +223,7 @@ async function runPush(options = {}) {
   const shouldConfigurePm2 = config.remote.protocol === 'ssh'
     && processCode === null && !shouldCreatePm2;
   const commands = postDeployCommands(config);
+  const backupEnabled = !config.backup || config.backup.enabled !== false;
 
   if (plan.pendingCommits.length === 0) {
     logWarn('nada para enviar, rode jw commit primeiro');
@@ -232,15 +234,15 @@ async function runPush(options = {}) {
   if (options.dryRun) {
     const dateValue = options.now ? options.now() : new Date();
     const dateObject = dateValue instanceof Date ? dateValue : new Date(dateValue);
-    const backupFile = joinRemote(
+    const backupFile = backupEnabled ? joinRemote(
       config.remote.remotePath,
       config.backup.folder,
-      `backup_${formatTimestamp(dateObject)}.${config.backup.format}`,
-    );
+      `backup_${formatTimestamp(dateObject)}.tar.gz`,
+    ) : null;
     logWarn('DRY RUN: nenhuma conexão será realizada e nenhum arquivo será alterado.');
     if (serverName) logInfo(`Servidor: ${serverName}`);
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
-    logInfo(`Backup simulado: ${backupFile}`);
+    logInfo(backupEnabled ? `Backup simulado: ${backupFile}` : 'Backup: desativado para este projeto.');
     if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 start ${processCode} depois do deploy.`);
     if (shouldCreatePm2) logInfo('PM2: criará o processo configurado no init após concluir o deploy.');
     if (shouldConfigurePm2) logInfo('PM2: após o deploy, solicitará a seleção ou criação do processo.');
@@ -279,9 +281,15 @@ async function runPush(options = {}) {
       await runPm2Command(client, 'stop', processCode);
       pm2Stopped = true;
     }
-    logInfo('Criando backup de segurança no servidor...');
-    const backupFileList = plan.backupRemotePaths.map((rel) => remoteFilePath(deployRoot, rel));
-    backupFile = await backupCreator(client, config, { fileList: backupFileList });
+    if (backupEnabled) {
+      logInfo('Criando backup de segurança no servidor...');
+      backupFile = await backupCreator(client, config, {
+        sourceRoot: deployRoot,
+        fileList: plan.backupRemotePaths,
+      });
+    } else {
+      logInfo('Backup desativado para este projeto; seguindo com o deploy.');
+    }
 
     const totalFiles = plan.uploadFiles.length + plan.deleteFiles.length;
     logInfo('Iniciando transferência de arquivos...');
@@ -379,7 +387,7 @@ async function runPush(options = {}) {
     logSuccess('Deploy concluído com sucesso.');
     logInfo(`Arquivos enviados: ${uploadedFiles.length}`);
     logInfo(`Arquivos deletados: ${deletedFiles.length}`);
-    logInfo(`Backup: ${backupFile}`);
+    logInfo(backupFile ? `Backup: ${backupFile}` : 'Backup: não criado (desativado).');
     logInfo(`Horário: ${date}`);
     return {
       uploadedFiles, deletedFiles, backupFile, date, commitIds,
