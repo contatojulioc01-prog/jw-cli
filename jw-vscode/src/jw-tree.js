@@ -40,7 +40,45 @@ class JwTreeProvider {
     if (element && element.children) return element.children;
     if (element) return [];
     const state = readProjectState(this.getRoot());
-    if (!state.hasWorkspace || !state.initialized) return [];
+    if (!state.hasWorkspace) {
+      return [
+        new JwItem(this.vscode, 'Nenhuma pasta aberta', {
+          description: 'Abra um projeto para usar o JW Deploy',
+          icon: 'folder',
+        }),
+        new JwItem(this.vscode, 'Configurar servidores globais', {
+          icon: 'server',
+          command: 'jw.configureServers',
+        }),
+        new JwItem(this.vscode, 'Abrir terminal JW', {
+          icon: 'terminal',
+          command: 'jw.openTerminal',
+        }),
+      ];
+    }
+    if (!state.initialized) {
+      return [
+        new JwItem(this.vscode, 'Projeto não inicializado', {
+          description: 'Clique para inicializar',
+          icon: 'info',
+          command: 'jw.initializeProject',
+        }),
+        new JwItem(this.vscode, '1. Configurar servidores', {
+          description: `${state.globalServers || 0} cadastrado(s)`,
+          icon: 'server',
+          command: 'jw.configureServers',
+        }),
+        new JwItem(this.vscode, '2. Inicializar projeto', {
+          description: 'Criar .jw neste projeto',
+          icon: 'settings-gear',
+          command: 'jw.initializeProject',
+        }),
+        new JwItem(this.vscode, 'Abrir terminal JW', {
+          icon: 'terminal',
+          command: 'jw.openTerminal',
+        }),
+      ];
+    }
     if (state.configError) {
       return [new JwItem(this.vscode, 'Configuração inválida', {
         description: state.configError,

@@ -20,6 +20,12 @@ async function loadIgnore(rootPath) {
   return matcher.add(ALWAYS_IGNORED);
 }
 
+async function filterIgnoredSnapshot(rootPath, snapshot = {}) {
+  const matcher = await loadIgnore(rootPath);
+  return Object.fromEntries(Object.entries(snapshot)
+    .filter(([filePath]) => !matcher.ignores(toPosixPath(filePath))));
+}
+
 async function hashFile(filePath) {
   const contents = await fs.readFile(filePath);
   return createHash('sha256').update(contents).digest('hex');
@@ -75,4 +81,4 @@ async function scanProject(rootPath, deployPaths = ['.'], options = {}) {
   return snapshot;
 }
 
-module.exports = { ALWAYS_IGNORED, scanProject, toPosixPath };
+module.exports = { ALWAYS_IGNORED, filterIgnoredSnapshot, loadIgnore, scanProject, toPosixPath };

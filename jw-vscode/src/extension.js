@@ -1,18 +1,43 @@
+const fs = require('fs');
+const path = require('path');
 const vscode = require('vscode');
 const { JwRunner } = require('./jw-runner');
-const { JwTreeProvider } = require('./jw-tree');
+const { JwGraphProvider, changeCount, formatDate, wasPushed } = require('./jw-graph');
+const { JwPanelProvider } = require('./jw-panel');
 const { readProjectState } = require('./project-state');
 
 function activate(context) {
   const output = vscode.window.createOutputChannel('JW Deploy');
   const runner = new JwRunner(vscode, output);
   const root = () => {
+    if (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document) {
+      const folder = vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri);
+      if (folder && folder.uri) return folder.uri.fsPath;
+    }
     const folders = vscode.workspace.workspaceFolders;
-    return folders && folders.length ? folders[0].uri.fsPath : null;
+    if (folders && folders.length) {
+      const initialized = folders.find((folder) => fs.existsSync(path.join(folder.uri.fsPath, '.jw')));
+      return (initialized || folders[0]).uri.fsPath;
+    }
+    if (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document) {
+      const docPath = vscode.window.activeTextEditor.document.uri.fsPath;
+      if (docPath && typeof docPath === 'string') {
+        let current = path.dirname(docPath);
+        while (current && current !== path.dirname(current)) {
+          if (fs.existsSync(path.join(current, '.jw')) || fs.existsSync(path.join(current, '.jwdata'))) {
+            return current;
+          }
+          current = path.dirname(current);
+        }
+        return path.dirname(docPath);
+      }
+    }
+    return null;
   };
-  const tree = new JwTreeProvider(vscode, root);
+  const graph = new JwGraphProvider(vscode, root);
+  const panel = new JwPanelProvider(vscode, runner, root);
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  status.command = 'jw.refresh';
+  status.command = 'workbench.view.extension.jw';
   status.show();
 
   function refresh() {
@@ -29,7 +54,8 @@ function activate(context) {
       status.text = `$(rocket) JW: ${state.server}`;
       status.tooltip = `${state.pendingCommits} commit(s) pendente(s) · ${state.destination}`;
     }
-    tree.refresh();
+    graph.refresh();
+    void panel.refresh();
   }
 
   async function execute(args, title, successMessage) {
@@ -66,6 +92,12 @@ function activate(context) {
     }
   }
 
+  async function createCommit(message) {
+    const result = await execute(['commit', '-m', message.trim()], 'Criando commit...', 'Commit criado.');
+    if (result !== null) panel.clearMessage();
+    return result;
+  }
+
   const commands = {
     'jw.refresh': refresh,
     'jw.configureServers': () => terminalCommand(
@@ -96,6 +128,45 @@ function activate(context) {
       await execute(args, 'Simulando deploy...');
     },
     'jw.openTerminal': () => terminalCommand([]),
+    'jw.scm.refresh': () => panel.refresh(),
+    'jw.scm.openChange': (change) => panel.openChange(change),
+    'jw.scm.commit': async () => {
+      const message = panel.message();
+      if (!message) {
+        vscode.window.showWarningMessage('Digite a mensagem no campo do JW Deploy antes de criar o commit JW.');
+        return;
+      }
+      await createCommit(message);
+    },
+    'jw.scm.commitAndPush': async () => {
+      const message = panel.message();
+      if (!message) {
+        vscode.window.showWarningMessage('Digite a mensagem no campo do JW Deploy antes de criar o commit e fazer o deploy.');
+        return;
+      }
+      const commitResult = await createCommit(message);
+      if (commitResult !== null) {
+        await vscode.commands.executeCommand('jw.deploy');
+      }
+    },
+    'jw.scm.push': () => vscode.commands.executeCommand('jw.deploy'),
+    'jw.panel.commit': (mode) => mode === 'commitDeploy'
+      ? vscode.commands.executeCommand('jw.scm.commitAndPush')
+      : vscode.commands.executeCommand('jw.scm.commit'),
+    'jw.ignoreFile': (item) => panel.ignore(item && item.path || item, false),
+    'jw.ignoreFolder': (item) => panel.ignore(item && item.path || item, true),
+    'jw.openIgnore': () => panel.openIgnore(),
+    'jw.graph.refresh': refresh,
+    'jw.graph.showCommit': (commit) => {
+      if (!commit) return;
+      const files = changeCount(commit);
+      const statusText = wasPushed(commit) ? 'Publicado' : 'Pendente de deploy';
+      const detail = `${String(commit.id || '').slice(0, 8)} · ${formatDate(commit.date)} · ${files} ${files === 1 ? 'arquivo' : 'arquivos'} · ${statusText}`;
+      vscode.window.showInformationMessage(commit.message || 'Commit JW', {
+        modal: true,
+        detail,
+      });
+    },
     'jw.commit': async () => {
       const message = await vscode.window.showInputBox({
         title: 'Criar commit JW',
@@ -105,7 +176,7 @@ function activate(context) {
         validateInput: (value) => value.trim() ? null : 'A mensagem é obrigatória.',
       });
       if (message === undefined) return;
-      await execute(['commit', '-m', message.trim()], 'Criando commit...', 'Commit criado.');
+      await createCommit(message);
     },
     'jw.deploy': async () => {
       const server = await chooseDeployServer();
@@ -181,8 +252,10 @@ function activate(context) {
   context.subscriptions.push(
     output,
     status,
-    vscode.window.registerTreeDataProvider('jw.projectView', tree),
+    vscode.window.registerWebviewViewProvider('jw.changesView', panel),
+    vscode.window.registerTreeDataProvider('jw.graphView', graph),
     ...Object.entries(commands).map(([id, handler]) => vscode.commands.registerCommand(id, handler)),
+    ...panel.subscriptions(),
   );
 
   for (const pattern of ['**/.jw', '**/.jwdata/state.json']) {
@@ -191,6 +264,28 @@ function activate(context) {
     watcher.onDidChange(refresh);
     watcher.onDidDelete(refresh);
     context.subscriptions.push(watcher);
+  }
+  if (panel) {
+    const workspaceWatcher = vscode.workspace.createFileSystemWatcher('**/*');
+    workspaceWatcher.onDidCreate(() => panel.scheduleRefresh());
+    workspaceWatcher.onDidChange(() => panel.scheduleRefresh());
+    workspaceWatcher.onDidDelete(() => panel.scheduleRefresh());
+    context.subscriptions.push(workspaceWatcher);
+  }
+  if (panel && vscode.workspace.onDidSaveTextDocument) {
+    context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(() => panel.scheduleRefresh()));
+  }
+  if (panel && vscode.workspace.onDidCreateFiles) {
+    context.subscriptions.push(vscode.workspace.onDidCreateFiles(() => panel.scheduleRefresh()));
+  }
+  if (panel && vscode.workspace.onDidDeleteFiles) {
+    context.subscriptions.push(vscode.workspace.onDidDeleteFiles(() => panel.scheduleRefresh()));
+  }
+  if (panel && vscode.workspace.onDidRenameFiles) {
+    context.subscriptions.push(vscode.workspace.onDidRenameFiles(() => panel.scheduleRefresh()));
+  }
+  if (vscode.window.onDidChangeActiveTextEditor) {
+    context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(refresh));
   }
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(refresh));
   refresh();

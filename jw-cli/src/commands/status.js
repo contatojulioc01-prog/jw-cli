@@ -4,7 +4,7 @@ const { filterSnapshot, getDeployPaths } = require('../lib/deploy-paths');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { loadConfig } = require('../lib/project-config');
 const { ensureInitialized, getLastSnapshot, loadState } = require('../lib/project-state');
-const { scanProject } = require('../lib/scanner');
+const { filterIgnoredSnapshot, scanProject } = require('../lib/scanner');
 
 function printDiff(diff) {
   if (!hasChanges(diff)) {
@@ -24,7 +24,8 @@ async function runStatus(options = {}) {
   const state = await loadState(cwd);
   const deployPaths = getDeployPaths(config);
   const snapshot = await scanProject(cwd, deployPaths);
-  const diff = computeDiff(filterSnapshot(getLastSnapshot(state), deployPaths), snapshot);
+  const previous = await filterIgnoredSnapshot(cwd, filterSnapshot(getLastSnapshot(state), deployPaths));
+  const diff = computeDiff(previous, snapshot);
   printDiff(diff);
   return diff;
 }

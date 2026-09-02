@@ -2,7 +2,7 @@
   "name": "jw-deploy",
   "displayName": "JW Deploy",
   "description": "Deploy SSH/FTP, backups e gerenciamento PM2 diretamente no VS Code.",
-  "version": "0.1.1",
+  "version": "0.4.1",
   "publisher": "garotodeprograma",
   "license": "MIT",
   "engines": {
@@ -23,7 +23,9 @@
     "workspace"
   ],
   "activationEvents": [
-    "onView:jw.projectView"
+    "onStartupFinished",
+    "onView:jw.changesView",
+    "onView:jw.graphView"
   ],
   "contributes": {
     "commands": [
@@ -62,6 +64,42 @@
         "title": "Criar commit",
         "category": "JW Deploy",
         "icon": "$(check)"
+      },
+      {
+        "command": "jw.scm.refresh",
+        "title": "Atualizar alterações JW",
+        "category": "JW Deploy",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "jw.scm.commit",
+        "title": "Commit JW",
+        "category": "JW Deploy",
+        "icon": "$(check)"
+      },
+      {
+        "command": "jw.scm.commitAndPush",
+        "title": "Commit e Deploy JW",
+        "category": "JW Deploy",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "jw.scm.push",
+        "title": "Push JW",
+        "category": "JW Deploy",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "jw.graph.refresh",
+        "title": "Atualizar grafo JW",
+        "category": "JW Deploy",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "jw.graph.showCommit",
+        "title": "Detalhes do commit JW",
+        "category": "JW Deploy",
+        "icon": "$(git-commit)"
       },
       {
         "command": "jw.deployPreview",
@@ -110,48 +148,74 @@
         "title": "Abrir terminal JW",
         "category": "JW Deploy",
         "icon": "$(terminal)"
+      },
+      {
+        "command": "jw.ignoreFile",
+        "title": "Adicionar arquivo ao .jwignore",
+        "category": "JW Deploy",
+        "icon": "$(exclude)"
+      },
+      {
+        "command": "jw.ignoreFolder",
+        "title": "Adicionar pasta ao .jwignore",
+        "category": "JW Deploy",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "jw.openIgnore",
+        "title": "Abrir .jwignore",
+        "category": "JW Deploy",
+        "icon": "$(open-preview)"
       }
     ],
-    "viewsContainers": {
-      "activitybar": [
+    "views": {
+      "jw": [
         {
-          "id": "jw",
-          "title": "JW Deploy",
+          "id": "jw.changesView",
+          "name": "JW Deploy",
+          "type": "webview",
+          "icon": "media/jw.svg"
+        },
+        {
+          "id": "jw.graphView",
+          "name": "Graph",
           "icon": "media/jw.svg"
         }
       ]
     },
-    "views": {
-      "jw": [
-        {
-          "id": "jw.projectView",
-          "name": "Projeto e ações"
-        }
-      ]
-    },
-    "viewsWelcome": [
-      {
-        "view": "jw.projectView",
-        "contents": "Abra uma pasta para começar a usar o JW Deploy.",
-        "when": "!jw.hasWorkspace"
-      },
-      {
-        "view": "jw.projectView",
-        "contents": "Este projeto ainda não foi inicializado.\n[Configurar servidores](command:jw.configureServers)\n[Inicializar projeto](command:jw.initializeProject)",
-        "when": "jw.hasWorkspace && !jw.initialized"
-      }
-    ],
     "menus": {
       "view/title": [
         {
-          "command": "jw.refresh",
-          "when": "view == jw.projectView",
-          "group": "navigation"
+          "command": "jw.deploy",
+          "when": "view == jw.changesView",
+          "group": "navigation@1"
         },
         {
-          "command": "jw.openTerminal",
-          "when": "view == jw.projectView",
-          "group": "navigation"
+          "command": "jw.refresh",
+          "when": "view == jw.changesView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "jw.history",
+          "when": "view == jw.graphView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "jw.graph.refresh",
+          "when": "view == jw.graphView",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "jw.ignoreFile",
+          "when": "view == jw.graphView && viewItem == jwHistoryFile",
+          "group": "jw@1"
+        },
+        {
+          "command": "jw.ignoreFolder",
+          "when": "view == jw.graphView && viewItem == jwHistoryFile",
+          "group": "jw@2"
         }
       ]
     },
@@ -169,6 +233,15 @@
           "description": "Mostra o painel de saída depois que uma operação termina com sucesso."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jw",
+          "title": "JW Deploy",
+          "icon": "media/jw.svg"
+        }
+      ]
     }
   },
   "scripts": {

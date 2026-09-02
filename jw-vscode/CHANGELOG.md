@@ -1,5 +1,20 @@
 # Histórico de alterações
 
+## 0.3.0
+
+- integração no Source Control (SCM) com painel JW Deploy e botões de ação rápida;
+- botão com dropdown "Commit & Push" no Source Control;
+- árvore interativa com suporte a projetos não inicializados sem bloqueio de tela de boas-vindas;
+- detecção inteligente da pasta raiz do projeto.
+
+## 0.2.0
+
+- integração com o painel nativo de Source Control do VS Code;
+- lista visual de arquivos adicionados, modificados e excluídos pelo JW;
+- comparação clicável com o snapshot do último commit JW;
+- campo e botão para commit, além de botão para push/deploy;
+- atualização automática da lista de alterações.
+
 ## 0.1.1
 
 - exibição do backup configurado na árvore do projeto;

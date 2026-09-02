@@ -2,6 +2,18 @@
 
 Uma interface visual e guiada para o JW CLI. A extensão mantém o fluxo conhecido do terminal, mas organiza as informações e ações dentro do VS Code.
 
+## Source Control JW
+
+Projetos com `.jw` aparecem automaticamente no painel nativo de Source Control do VS Code:
+
+- arquivos adicionados, modificados e excluídos pelo snapshot JW;
+- clique no arquivo para comparar o último commit JW com o conteúdo atual;
+- campo de mensagem e botão de commit;
+- botão de push com simulação e confirmação antes do deploy;
+- atualização automática ao salvar, criar, excluir ou renomear arquivos.
+
+Esse painel usa os commits do JW, independentemente do Git do projeto.
+
 ## O que aparece na barra lateral
 
 - servidores selecionados e a pasta de destino própria de cada servidor;

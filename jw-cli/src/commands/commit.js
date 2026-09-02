@@ -7,7 +7,7 @@ const { storeSnapshotObjects } = require('../lib/object-store');
 const { loadConfig } = require('../lib/project-config');
 const { ensureInitialized, getLastSnapshot, loadState, saveState } = require('../lib/project-state');
 const { ProgressBar } = require('../lib/progress-bar');
-const { scanProject } = require('../lib/scanner');
+const { filterIgnoredSnapshot, scanProject } = require('../lib/scanner');
 
 function plural(count, singular, pluralForm) {
   return `${count} ${count === 1 ? singular : pluralForm}`;

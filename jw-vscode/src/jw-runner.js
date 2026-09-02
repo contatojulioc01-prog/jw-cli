@@ -68,6 +68,31 @@ class JwRunner {
     this.terminal.sendText(invocation.trim(), true);
   }
 
+  capture(args = [], options = {}) {
+    const cwd = options.cwd || this.ensureWorkspace();
+    const cli = resolveCli(this.vscode);
+    return new Promise((resolve, reject) => {
+      const child = spawn(cli.command, [...cli.prefix, ...args], {
+        cwd,
+        shell: cli.shell,
+        windowsHide: true,
+        env: { ...process.env, FORCE_COLOR: '0', CI: '1' },
+      });
+      let combined = '';
+      child.stdout.on('data', (chunk) => { combined += cleanAnsi(chunk); });
+      child.stderr.on('data', (chunk) => { combined += cleanAnsi(chunk); });
+      child.on('error', (error) => reject(new Error(
+        error.code === 'ENOENT'
+          ? 'JW CLI não encontrado. Instale o JW ou configure jw.commandPath.'
+          : error.message,
+      )));
+      child.on('close', (code) => {
+        if (code === 0) resolve(combined.trim());
+        else reject(new Error(combined.trim() || `O comando terminou com código ${code}.`));
+      });
+    });
+  }
+
   async run(args, options = {}) {
     const cwd = this.ensureWorkspace();
     const cli = resolveCli(this.vscode);

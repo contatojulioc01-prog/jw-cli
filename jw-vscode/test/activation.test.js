@@ -4,7 +4,8 @@ const test = require('node:test');
 
 test('activate registra a barra lateral e todos os comandos principais', () => {
   const registered = new Map();
-  let treeView;
+  const treeViews = [];
+  const webviewViews = [];
   class EventEmitter {
     constructor() {
       this.event = () => {};
@@ -16,6 +17,7 @@ test('activate registra a barra lateral e todos os comandos principais', () => {
     StatusBarAlignment: { Left: 1 },
     TreeItemCollapsibleState: { Expanded: 2, None: 0 },
     ThemeIcon: class ThemeIcon {},
+    ThemeColor: class ThemeColor {},
     EventEmitter,
     ProgressLocation: { Notification: 15 },
     commands: {
@@ -29,13 +31,18 @@ test('activate registra a barra lateral e todos os comandos principais', () => {
       createOutputChannel: () => ({ append() {}, appendLine() {}, clear() {}, dispose() {}, show() {} }),
       createStatusBarItem: () => ({ dispose() {}, show() {} }),
       registerTreeDataProvider(id, provider) {
-        treeView = { id, provider };
+        treeViews.push({ id, provider });
+        return disposable;
+      },
+      registerWebviewViewProvider(id, provider) {
+        webviewViews.push({ id, provider });
         return disposable;
       },
     },
     workspace: {
       workspaceFolders: undefined,
       getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+      registerTextDocumentContentProvider: () => disposable,
       createFileSystemWatcher: () => ({
         ...disposable,
         onDidCreate() {},
@@ -56,11 +63,15 @@ test('activate registra a barra lateral e todos os comandos principais', () => {
     const extension = require('../src/extension');
     const context = { subscriptions: [] };
     extension.activate(context);
-    assert.equal(treeView.id, 'jw.projectView');
+    assert.ok(treeViews.some((item) => item.id === 'jw.graphView'));
+    assert.ok(webviewViews.some((item) => item.id === 'jw.changesView'));
     for (const command of [
       'jw.configureServers', 'jw.initializeProject', 'jw.status', 'jw.diff',
       'jw.commit', 'jw.deployPreview', 'jw.deploy', 'jw.history',
-      'jw.testConnection', 'jw.restore', 'jw.prune',
+      'jw.testConnection', 'jw.restore', 'jw.prune', 'jw.scm.refresh',
+      'jw.scm.commit', 'jw.scm.commitAndPush', 'jw.scm.push', 'jw.scm.openChange',
+      'jw.graph.refresh', 'jw.graph.showCommit',
+      'jw.panel.commit', 'jw.ignoreFile', 'jw.ignoreFolder', 'jw.openIgnore',
     ]) {
       assert.equal(registered.has(command), true, `comando não registrado: ${command}`);
     }
