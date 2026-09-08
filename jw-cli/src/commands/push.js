@@ -6,7 +6,7 @@ const { Command } = require('commander');
 const {
   createPm2Process, normalizePm2StartArguments, readPm2Processes, selectPm2Process,
 } = require('./init');
-const { createBackup, formatTimestamp, joinRemote, powerShellQuote, shellQuote } = require('../lib/backup');
+const { createBackup, formatTimestamp, joinRemote, shellQuote } = require('../lib/backup');
 const { getDeployPaths, projectSnapshot } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
@@ -99,8 +99,8 @@ function postDeployCommands(config) {
 
 function buildPostDeployCommand(config, deployRoot, command) {
   if (config.remote.os === 'windows') {
-    const script = `$ErrorActionPreference='Stop'; Set-Location -LiteralPath ${powerShellQuote(deployRoot)}; & { ${command} }; if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`;
-    return `powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`;
+    const winPath = String(deployRoot).replace(/\//g, '\\');
+    return `cd /d "${winPath}" && ${command}`;
   }
   return `cd ${shellQuote(deployRoot)} && ${command}`;
 }
@@ -331,6 +331,7 @@ async function runPush(options = {}) {
         writeOutput: options.writeOutput,
         withMetadata: true,
         remoteOs: config.remote.os,
+        commandBuilder: (command) => buildPostDeployCommand(config, deployRoot, command),
       });
       processCode = selection.id;
       pm2CreatedDuringPush = selection.created;

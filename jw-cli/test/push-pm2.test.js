@@ -194,14 +194,11 @@ test('falha em comando pós-deploy interrompe a sequência e reinicia o PM2', as
   }
 });
 
-test('comando pós-deploy no Windows usa PowerShell na pasta de destino', () => {
+test('comando pós-deploy no Windows usa cd /d na pasta de destino', () => {
   const remoteCommand = buildPostDeployCommand(
     { remote: { os: 'windows' } }, 'C:/apps/api-prod', 'npm i',
   );
-  const encoded = remoteCommand.split(' ').at(-1);
-  const script = Buffer.from(encoded, 'base64').toString('utf16le');
-  assert.match(script, /Set-Location -LiteralPath 'C:\/apps\/api-prod'/);
-  assert.match(script, /npm i/);
+  assert.equal(remoteCommand, 'cd /d "C:\\apps\\api-prod" && npm i');
 });
 
 test('push corrige configuração antiga que guardava somente o nome da DLL', () => {

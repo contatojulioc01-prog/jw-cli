@@ -7,7 +7,6 @@ $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $appSource = Join-Path $workspace 'jw-cli'
 $nodeSource = (Get-Command node.exe -ErrorAction Stop).Source
-$tar = (Get-Command tar.exe -ErrorAction Stop).Source
 $buildRoot = Join-Path $PSScriptRoot '.build'
 
 if (-not (Test-Path -LiteralPath (Join-Path $appSource 'node_modules'))) { throw 'Execute npm ci em jw-cli antes de construir os instaladores.' }
@@ -46,12 +45,8 @@ try {
     Copy-Item -Path (Join-Path $appSource '*') -Destination (Join-Path $payloadStage 'app') -Recurse -Force
 
     $payloadZip = Join-Path $clientSource 'client-payload.zip'
-    Push-Location $payloadStage
-    try {
-        & $tar -a -c -f $payloadZip '.'
-        if ($LASTEXITCODE -ne 0) { throw 'Falha ao compactar o payload cliente.' }
-    }
-    finally { Pop-Location }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($payloadStage, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     $clientScript = Join-Path $clientSource 'install-client.ps1'
     $serverScript = Join-Path $serverSource 'install-server.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-client.ps1') -Destination $clientScript
