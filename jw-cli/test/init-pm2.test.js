@@ -28,7 +28,7 @@ function initAnswers() {
   };
 }
 
-test('init mostra pm2 list e permite selecionar um ID existente', async () => {
+test('init mostra pm2 list e salva o nome do processo existente', async () => {
   const commands = [];
   const outputs = [];
   const client = { execCommand: async (command) => {
@@ -37,16 +37,16 @@ test('init mostra pm2 list e permite selecionar um ID existente', async () => {
     return { code: 0, stdout: jlist([{ id: 2, name: 'api' }]) };
   } };
   const prompt = async ([question]) => {
-    assert.deepEqual(question.choices.map((choice) => choice.value), [2, ADD_PM2_PROCESS]);
-    return { pm2Process: 2 };
+    assert.deepEqual(question.choices.map((choice) => choice.value), ['api', ADD_PM2_PROCESS]);
+    return { pm2Process: 'api' };
   };
 
-  assert.equal(await selectPm2Process(client, prompt, { writeOutput: (value) => outputs.push(value) }), 2);
+  assert.equal(await selectPm2Process(client, prompt, { writeOutput: (value) => outputs.push(value) }), 'api');
   assert.deepEqual(commands, ['pm2 list', 'pm2 jlist']);
   assert.deepEqual(outputs, ['LISTA COMPLETA']);
 });
 
-test('init cria um processo PM2 e retorna o novo ID', async () => {
+test('init cria um processo PM2 e retorna o novo nome', async () => {
   const commands = [];
   let query = 0;
   const client = { execCommand: async (command) => {
@@ -61,7 +61,7 @@ test('init cria um processo PM2 e retorna o novo ID', async () => {
   } };
   const answers = [{ pm2Process: ADD_PM2_PROCESS }, { pm2StartArguments: 'app.js --name api' }];
 
-  assert.equal(await selectPm2Process(client, async () => answers.shift(), { writeOutput: () => {} }), 4);
+  assert.equal(await selectPm2Process(client, async () => answers.shift(), { writeOutput: () => {} }), 'api');
   assert.deepEqual(commands, ['pm2 list', 'pm2 jlist', 'pm2 start app.js --name api', 'pm2 jlist']);
 });
 
@@ -180,7 +180,7 @@ test('runInit permite marcar vários servidores e salva um PM2 para cada um', as
     { serverNames: ['produção', 'homologação'] },
     { remotePath_0: '/apps/prod', remotePath_1: '/apps/hml' },
     initAnswers(),
-    { pm2Process: 2 },
+    { pm2Process: 'api' },
     { pm2Process: ADD_PM2_PROCESS },
     { pm2StartArguments: 'Worker.dll' },
   ];
@@ -221,7 +221,7 @@ test('runInit permite marcar vários servidores e salva um PM2 para cada um', as
       homologação: { remotePath: '/apps/hml' },
     });
     assert.deepEqual(config.pm2ByServer, {
-      produção: { process: 2 },
+      produção: { process: 'api' },
       homologação: { startArguments: 'dotnet --name Worker -- Worker.dll' },
     });
   } finally {

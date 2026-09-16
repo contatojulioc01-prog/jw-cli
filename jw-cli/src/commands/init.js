@@ -212,7 +212,7 @@ async function readPm2Processes(client) {
 function pm2Choices(processes, includeAdd = true) {
   const choices = processes.map((process) => ({
     name: `${process.id} - ${process.name} [${process.status}]`,
-    value: process.id,
+    value: process.name,
   }));
   if (includeAdd) choices.push({ name: '+ Adicionar um novo processo PM2', value: ADD_PM2_PROCESS });
   return choices;
@@ -273,16 +273,16 @@ async function selectPm2Process(client, prompt, options = {}) {
     choices: pm2Choices(previousProcesses),
   }]);
   if (pm2Process !== ADD_PM2_PROCESS) {
-    const id = Number(pm2Process);
-    return options.withMetadata ? { id, created: false } : id;
+    const name = String(pm2Process);
+    return options.withMetadata ? { name, created: false } : name;
   }
   const startArguments = await askPm2StartArguments(prompt, {
     default: options.startArgumentsDefault,
     remoteOs: options.remoteOs,
   });
   if (options.deferCreation) return { startArguments };
-  const id = await createPm2Process(client, prompt, previousProcesses, startArguments);
-  return options.withMetadata ? { id, created: true } : id;
+  const name = await createPm2Process(client, prompt, previousProcesses, startArguments);
+  return options.withMetadata ? { name, created: true } : name;
 }
 
 async function askPm2StartArguments(prompt, options = {}) {
@@ -314,13 +314,13 @@ async function findCreatedPm2Process(client, prompt, previousProcesses) {
   if (created.length === 0) {
     throw new Error('O comando foi executado, mas o PM2 não informou um novo processo.');
   }
-  if (created.length === 1) return created[0].id;
+  if (created.length === 1) return created[0].name;
   const answer = await prompt([{
     type: 'list', name: 'createdPm2Process',
     message: 'Qual dos novos processos pertence a este projeto?',
     choices: pm2Choices(created, false),
   }]);
-  return Number(answer.createdPm2Process);
+  return String(answer.createdPm2Process);
 }
 
 async function loadPrompt() {
@@ -407,7 +407,7 @@ async function runInit(options = {}) {
         writeOutput: options.writeOutput, deferCreation: true,
         startArgumentsDefault, remoteOs: server.os,
       });
-      config.pm2ByServer[server.name] = typeof selection === 'number'
+      config.pm2ByServer[server.name] = typeof selection === 'string'
         ? { process: selection }
         : selection;
       connections.push({ server: server.name, success: true });

@@ -1,6 +1,9 @@
 const { Command } = require('commander');
 const { logInfo, logSuccess } = require('../lib/logger');
-const { loadConfig, saveConfig } = require('../lib/project-config');
+const {
+  configuredServerNames, loadConfig, loadStoredConfig, saveConfig,
+} = require('../lib/project-config');
+const { readPm2Processes } = require('./init');
 const { getRemoteClient } = require('../lib/remote');
 const {
   findServer, loadServerConfig, maskServer, serverConfigPath, upsertServer,
@@ -183,6 +186,56 @@ async function runTestConnection(options = {}) {
   }
 }
 
+function isPm2Id(value) {
+  return Number.isInteger(value) && value >= 0;
+}
+
+async function runMigratePm2(options = {}) {
+  const cwd = options.cwd || process.cwd();
+  const clientFactory = options.clientFactory || getRemoteClient;
+  const storedConfig = await loadStoredConfig(cwd);
+  const serverNames = configuredServerNames(storedConfig);
+  const targets = serverNames.length > 0 ? serverNames : [undefined];
+  const migrations = [];
+
+  for (const serverName of targets) {
+    const config = await loadConfig(cwd, { serverName, serverConfig: options.serverConfig });
+    if (!config.pm2 || !isPm2Id(config.pm2.process)) continue;
+    if (!config.remote || config.remote.protocol !== 'ssh') {
+      throw new Error(`O processo PM2 de ${serverName || 'este projeto'} requer conexão SSH.`);
+    }
+
+    let client;
+    try {
+      client = await clientFactory(config);
+      const processId = Number(config.pm2.process);
+      const process = (await readPm2Processes(client)).find((item) => item.id === processId);
+      if (!process) {
+        throw new Error(`O processo PM2 com ID ${processId} não foi encontrado em ${serverName || 'este projeto'}.`);
+      }
+      migrations.push({ serverName, name: process.name });
+    } finally {
+      if (client) await client.disconnect().catch(() => {});
+    }
+  }
+
+  if (migrations.length === 0) {
+    logInfo('Nenhum ID de processo PM2 precisa ser migrado.');
+    return [];
+  }
+
+  for (const migration of migrations) {
+    if (migration.serverName) {
+      storedConfig.pm2ByServer[migration.serverName].process = migration.name;
+    } else {
+      storedConfig.pm2.process = migration.name;
+    }
+    logSuccess(`PM2 de ${migration.serverName || 'este projeto'} atualizado para: ${migration.name}`);
+  }
+  await saveConfig(cwd, storedConfig);
+  return migrations;
+}
+
 const command = new Command('config')
   .description('Gerencia servidores e configurações')
   .action(() => runServerConfig());
@@ -207,13 +260,20 @@ command
   .description('Testa a conexão e lista o caminho remoto configurado')
   .action(() => runTestConnection());
 
+command
+  .command('migrate-pm2')
+  .description('Substitui IDs PM2 antigos pelos nomes atuais dos processos')
+  .action(() => runMigratePm2());
+
 module.exports = command;
 module.exports.maskConfig = maskConfig;
 module.exports.buildServerQuestions = buildServerQuestions;
 module.exports.parseConfigValue = parseConfigValue;
 module.exports.runListServers = runListServers;
+module.exports.runMigratePm2 = runMigratePm2;
 module.exports.runServerConfig = runServerConfig;
 module.exports.runSetConfig = runSetConfig;
 module.exports.runShowConfig = runShowConfig;
 module.exports.runTestConnection = runTestConnection;
 module.exports.setConfigValue = setConfigValue;
+module.exports.isPm2Id = isPm2Id;

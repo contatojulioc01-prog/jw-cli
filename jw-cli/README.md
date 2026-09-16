@@ -67,7 +67,7 @@ Valores de `config set` que sejam JSON são convertidos para o tipo corresponden
 jw config set deployPath '["api/publish","web/publish"]'
 jw config set deployFolder api-prod
 jw config set remoteByServer.produção.remotePath /var/www/minha-app
-jw config set pm2ByServer.produção.process 0
+jw config set pm2ByServer.produção.process minha-api
 jw config set postDeployCommands '["npm i","npm run build"]'
 jw config set backup.enabled false
 ```
@@ -79,6 +79,9 @@ O `jw init` também solicita o nome do responsável. Em projetos existentes, def
 ## Arquivo `.jw`
 
 O projeto salva somente os nomes dos servidores selecionados. As credenciais continuam no arquivo global.
+
+O campo `pm2.process` armazena o nome do processo PM2, nunca o seu ID.
+Para converter projetos antigos que ainda usam IDs numéricos, execute `jw config migrate-pm2` na raiz do projeto.
 
 Exemplo de configuração de projeto:
 
@@ -107,7 +110,7 @@ Exemplo de configuração de projeto:
   },
   "pm2ByServer": {
     "produção": {
-      "process": 0
+      "process": "minha-api"
     },
     "homologação": {
       "startArguments": "dotnet --name Controles.API -- Controles.API.dll"

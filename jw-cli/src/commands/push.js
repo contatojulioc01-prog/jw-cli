@@ -333,7 +333,7 @@ async function runPush(options = {}) {
         remoteOs: config.remote.os,
         commandBuilder: (command) => buildPostDeployCommand(config, deployRoot, command),
       });
-      processCode = selection.id;
+      processCode = selection.name;
       pm2CreatedDuringPush = selection.created;
       saveSelectedPm2(config, { process: processCode });
       await saveConfig(cwd, config);

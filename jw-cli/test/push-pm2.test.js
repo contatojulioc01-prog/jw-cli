@@ -56,7 +56,7 @@ async function runFirstPushWithoutPm2(root, events) {
     cwd: root, clientFactory: async () => client,
     backupCreator: async () => { events.push('backup'); return '/apps/BKP/backup.tar.gz'; },
     manifestAppender: async () => events.push('manifest'),
-    prompt: async () => ({ pm2Process: 8 }), writeOutput: () => {},
+    prompt: async () => ({ pm2Process: 'api' }), writeOutput: () => {},
     progress: {
       start: (total) => events.push(`progress start ${total}`),
       update: (current) => events.push(`progress update ${current}`),
@@ -136,7 +136,7 @@ test('primeiro push cria o PM2 pendente somente depois do deploy', async () => {
   try {
     await runFirstPushWithoutPm2(root, events);
     const config = JSON.parse(await fs.readFile(path.join(root, '.jw'), 'utf8'));
-    assert.deepEqual(config.pm2, { process: 8 });
+    assert.deepEqual(config.pm2, { process: 'api' });
     assert.deepEqual(events, [
       'backup', 'progress start 1', 'upload', 'progress update 1', 'progress finish',
       'npm i', 'npm run build', 'pm2 jlist',
