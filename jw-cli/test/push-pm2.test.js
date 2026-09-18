@@ -86,7 +86,7 @@ test('push para o PM2 e envia o conteúdo para a pasta remota escolhida', async 
     assert.deepEqual(events, [
       'pm2 stop controles-api', 'backup', 'upload /apps/api-prod/api.dll',
       "cd '/apps/api-prod' && npm i", "cd '/apps/api-prod' && npm run build",
-      'manifest', 'pm2 start controles-api', 'disconnect',
+      'manifest', 'pm2 restart controles-api', 'disconnect',
     ]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
@@ -123,7 +123,7 @@ test('push sem backup ainda envia os arquivos e reinicia o PM2', async () => {
     assert.deepEqual(events, [
       'pm2 stop controles-api', 'upload /apps/api-prod/api.dll',
       `cd '/apps/api-prod' && npm i`, `cd '/apps/api-prod' && npm run build`,
-      'manifest', 'pm2 start controles-api', 'disconnect',
+      'manifest', 'pm2 restart controles-api', 'disconnect',
     ]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
@@ -161,7 +161,7 @@ test('push tenta reiniciar o PM2 quando o deploy falha', async () => {
       cwd: root, clientFactory: async () => client,
       backupCreator: async () => '/apps/BKP/backup.tar.gz', manifestAppender: async () => {},
     }), /upload falhou/);
-    assert.deepEqual(commands, ['pm2 stop controles-api', 'pm2 start controles-api']);
+    assert.deepEqual(commands, ['pm2 stop controles-api', 'pm2 restart controles-api']);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -186,7 +186,7 @@ test('falha em comando pós-deploy interrompe a sequência e reinicia o PM2', as
       manifestAppender: async () => { manifestCalled = true; },
     }), /Falha no comando pós-deploy "npm i": npm falhou/);
     assert.deepEqual(commands, [
-      'pm2 stop controles-api', "cd '/apps/api-prod' && npm i", 'pm2 start controles-api',
+      'pm2 stop controles-api', "cd '/apps/api-prod' && npm i", 'pm2 restart controles-api',
     ]);
     assert.equal(manifestCalled, false);
   } finally {

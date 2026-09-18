@@ -243,7 +243,7 @@ async function runPush(options = {}) {
     if (serverName) logInfo(`Servidor: ${serverName}`);
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
     logInfo(backupEnabled ? `Backup simulado: ${backupFile}` : 'Backup: desativado para este projeto.');
-    if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 start ${processCode} depois do deploy.`);
+    if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 restart ${processCode} depois do deploy.`);
     if (shouldCreatePm2) logInfo('PM2: criará o processo configurado no init após concluir o deploy.');
     if (shouldConfigurePm2) logInfo('PM2: após o deploy, solicitará a seleção ou criação do processo.');
     for (const command of commands) logInfo(`Comando pós-deploy: ${command} (em ${deployRoot})`);
@@ -381,7 +381,7 @@ async function runPush(options = {}) {
 
     if (processCode && !pm2CreatedDuringPush) {
       logInfo(`Iniciando processo PM2: ${processCode}`);
-      await runPm2Command(client, 'start', processCode);
+      await runPm2Command(client, 'restart', processCode);
       pm2Stopped = false;
     }
 
@@ -399,7 +399,7 @@ async function runPush(options = {}) {
     if (client && pm2Stopped) {
       try {
         logWarn(`O deploy falhou; tentando iniciar novamente o processo PM2: ${processCode}`);
-        await runPm2Command(client, 'start', processCode);
+        await runPm2Command(client, 'restart', processCode);
         pm2Stopped = false;
       } catch (restartError) {
         error.message = `${error.message} Também não foi possível reiniciar o PM2: ${restartError.message}`;
