@@ -64,13 +64,19 @@ class JwGraphItem {
 }
 
 class JwHistoryFileItem {
-  constructor(vscode, filePath, status) {
+  constructor(vscode, filePath, status, rootPath) {
     this.path = filePath;
     this.status = status;
     this.label = path.basename(filePath);
     this.description = path.posix.dirname(filePath) === '.' ? '' : path.posix.dirname(filePath);
     this.tooltip = `${STATUS_TEXT[status] || status}: ${filePath}`;
-    this.iconPath = new vscode.ThemeIcon('file');
+
+    if (rootPath) {
+      this.resourceUri = vscode.Uri.file(path.resolve(rootPath, ...filePath.split('/')));
+    } else {
+      this.resourceUri = vscode.Uri.file(filePath);
+    }
+    this.iconPath = vscode.ThemeIcon.File;
     this.collapsibleState = vscode.TreeItemCollapsibleState.None;
     this.contextValue = 'jwHistoryFile';
   }
@@ -105,11 +111,12 @@ class JwGraphProvider {
 
   getChildren(element) {
     if (element && element.commit) {
+      const rootPath = this.getRoot();
       const changes = element.commit.changes || {};
       return [
-        ...(changes.added || []).map((filePath) => new JwHistoryFileItem(this.vscode, filePath, 'A')),
-        ...(changes.modified || []).map((filePath) => new JwHistoryFileItem(this.vscode, filePath, 'M')),
-        ...(changes.deleted || []).map((filePath) => new JwHistoryFileItem(this.vscode, filePath, 'D')),
+        ...(changes.added || []).map((filePath) => new JwHistoryFileItem(this.vscode, filePath, 'A', rootPath)),
+        ...(changes.modified || []).map((filePath) => new JwHistoryFileItem(this.vscode, filePath, 'M', rootPath)),
+        ...(changes.deleted || []).map((filePath) => new JwHistoryFileItem(this.vscode, filePath, 'D', rootPath)),
       ];
     }
     if (element) return [];

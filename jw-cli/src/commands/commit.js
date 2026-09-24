@@ -9,16 +9,20 @@ const { ensureInitialized, getLastSnapshot, loadState, saveState } = require('..
 const { ProgressBar } = require('../lib/progress-bar');
 const { filterIgnoredSnapshot, scanProject } = require('../lib/scanner');
 
+const DEFAULT_COMMIT_MESSAGE = 'Commit sem mensagem';
+
 function plural(count, singular, pluralForm) {
   return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
 async function runCommit(message, options = {}) {
-  if (!message || !message.trim()) throw new Error('A mensagem é obrigatória. Use: jw commit -m mensagem');
+  const commitMessage = typeof message === 'string' && message.trim()
+    ? message.trim()
+    : DEFAULT_COMMIT_MESSAGE;
 
   const cwd = options.cwd || process.cwd();
   await ensureInitialized(cwd);
-  const config = await loadConfig(cwd);
+  const config = await loadConfig(cwd, { serverConfig: options.serverConfig });
   const state = await loadState(cwd);
   const deployPaths = getDeployPaths(config);
   const progress = options.progress || new ProgressBar('Commit');
@@ -45,7 +49,7 @@ async function runCommit(message, options = {}) {
   const commit = {
     id: options.uuid ? options.uuid() : randomUUID(),
     date: options.now ? options.now() : new Date().toISOString(),
-    message: message.trim(),
+    message: commitMessage,
     changes,
     snapshot,
     pushed: false,

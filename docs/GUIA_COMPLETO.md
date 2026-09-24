@@ -161,15 +161,15 @@ Compara os arquivos atuais com o último commit. `A` significa adicionado, `M` m
 
 Exibe diferenças de conteúdo. Binários são apenas sinalizados; textos maiores que 512 KiB são omitidos; diferenças muito extensas são truncadas.
 
-### `jw commit -m <mensagem>`
+### `jw commit [-m <mensagem>]`
 
 Registra todos os arquivos não ignorados em um snapshot local:
 
 ```powershell
-jw commit -m 'Adiciona página de relatórios'
+jw commit
 ```
 
-A mensagem é obrigatória. Sem alterações, nenhum commit é criado. Nada é enviado ao servidor.
+A mensagem é opcional; sem `-m`, o commit recebe `Commit sem mensagem`. Sem alterações, nenhum commit é criado. Nada é enviado ao servidor.
 
 ### `jw log`
 

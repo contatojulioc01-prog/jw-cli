@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { JwSnapshotProvider, lastSnapshot, parseStatus } = require('./jw-scm');
 
-const STATUS_LABEL = { A: 'Adicionado', M: 'Modificado', D: 'Excluído' };
+const STATUS_LABEL = { A: 'Adicionado', M: 'Modificado', D: 'Excluído', U: 'Não rastreado', R: 'Renomeado' };
 
 function normalizeItemPath(value) {
   const normalized = String(value || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -74,6 +74,79 @@ function addIgnorePattern(rootPath, pattern) {
   const prefix = contents && !contents.endsWith('\n') ? '\n' : '';
   fs.appendFileSync(ignorePath, `${prefix}${normalized}\n`, 'utf8');
   return true;
+}
+
+function buildChangeTree(changes, options = {}) {
+  const compact = options.compact !== false;
+  const root = {
+    name: '',
+    path: '',
+    children: new Map(),
+    files: [],
+  };
+
+  for (const change of changes) {
+    const rawPath = String(change.path || '').replace(/\\/g, '/').replace(/^\//, '');
+    const parts = rawPath.split('/');
+    const fileName = parts.pop();
+
+    let curr = root;
+    let accumulatedPath = '';
+    for (const part of parts) {
+      accumulatedPath = accumulatedPath ? `${accumulatedPath}/${part}` : part;
+      if (!curr.children.has(part)) {
+        curr.children.set(part, {
+          name: part,
+          path: accumulatedPath,
+          children: new Map(),
+          files: [],
+        });
+      }
+      curr = curr.children.get(part);
+    }
+
+    curr.files.push({
+      type: 'file',
+      name: fileName,
+      path: rawPath,
+      change,
+    });
+  }
+
+  function processNode(node, isRoot = false) {
+    let subDirs = Array.from(node.children.values()).map((child) => processNode(child, false));
+    let files = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
+
+    let displayName = node.name;
+    let finalPath = node.path;
+
+    if (compact && !isRoot) {
+      while (files.length === 0 && subDirs.length === 1) {
+        const onlyChild = subDirs[0];
+        displayName = `${displayName} \\ ${onlyChild.name}`;
+        finalPath = onlyChild.path;
+        files = onlyChild.files;
+        subDirs = onlyChild.subDirs;
+      }
+    }
+
+    subDirs.sort((a, b) => a.name.localeCompare(b.name));
+
+    const totalCount = files.length + subDirs.reduce((acc, d) => acc + d.changeCount, 0);
+
+    return {
+      type: 'dir',
+      name: displayName,
+      path: finalPath,
+      subDirs,
+      files,
+      changeCount: totalCount,
+      allChildren: [...subDirs, ...files],
+    };
+  }
+
+  const processedRoot = processNode(root, true);
+  return processedRoot.allChildren;
 }
 
 class JwPanelProvider {
@@ -218,11 +291,773 @@ class JwPanelProvider {
 
   html() {
     const nonce = crypto.randomBytes(16).toString('hex');
-    return `<!doctype html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>
-*{box-sizing:border-box}body{padding:0 8px 12px;margin:0;color:var(--vscode-foreground);font:13px var(--vscode-font-family);user-select:none}.composer{padding-top:2px}.message{width:100%;height:28px;min-height:28px;resize:vertical;padding:5px 7px;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,transparent);outline:none;font:inherit}.message:focus{border-color:var(--vscode-focusBorder)}.action-wrap{position:relative;display:flex;margin-top:9px}.commit{flex:1;height:24px;border:0;border-radius:2px 0 0 2px;color:var(--vscode-button-foreground);background:var(--vscode-button-background);font:inherit;cursor:pointer}.commit:hover,.chevron:hover{background:var(--vscode-button-hoverBackground)}.chevron{width:27px;border:0;border-left:1px solid color-mix(in srgb,var(--vscode-button-foreground) 35%,transparent);border-radius:0 2px 2px 0;color:var(--vscode-button-foreground);background:var(--vscode-button-background);cursor:pointer}.menu{display:none;position:absolute;z-index:20;right:0;top:27px;min-width:190px;padding:4px;background:var(--vscode-menu-background);color:var(--vscode-menu-foreground);border:1px solid var(--vscode-menu-border);box-shadow:0 2px 8px var(--vscode-widget-shadow)}.menu.open{display:block}.menu-item{padding:5px 8px;cursor:pointer}.menu-item:hover{background:var(--vscode-menu-selectionBackground);color:var(--vscode-menu-selectionForeground)}.section{margin:8px -8px 0}.section-title{height:25px;display:flex;align-items:center;padding:0 9px;cursor:pointer}.section-title:hover{background:var(--vscode-list-hoverBackground)}.twisty{width:16px}.count{margin-left:auto;min-width:20px;padding:1px 6px;text-align:center;border-radius:10px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);font-size:11px}.changes.collapsed{display:none}.change{height:23px;display:flex;align-items:center;padding:0 9px 0 19px;cursor:pointer;white-space:nowrap}.change:hover{background:var(--vscode-list-hoverBackground)}.more{display:none;border:0;background:transparent;color:var(--vscode-foreground);cursor:pointer;padding:0 4px;margin-left:3px}.change:hover .more{display:block}.more:hover{background:var(--vscode-toolbar-hoverBackground)}.file-icon{width:18px;color:var(--vscode-symbolIcon-fileForeground)}.name{overflow:hidden;text-overflow:ellipsis}.folder{margin-left:5px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis}.status{margin-left:auto;padding-left:7px;font-weight:600}.status.A{color:var(--vscode-gitDecoration-addedResourceForeground)}.status.M{color:var(--vscode-gitDecoration-modifiedResourceForeground)}.status.D{color:var(--vscode-gitDecoration-deletedResourceForeground)}.deleted .name{text-decoration:line-through}.empty,.error{padding:12px 19px;color:var(--vscode-descriptionForeground);line-height:1.45}.error{color:var(--vscode-errorForeground)}.toolbar{display:flex;gap:2px;margin-top:7px}.tool{border:0;background:transparent;color:var(--vscode-foreground);padding:3px 7px;cursor:pointer;border-radius:3px}.tool:hover{background:var(--vscode-toolbar-hoverBackground)}.context{position:fixed;top:0;left:0}.busy{opacity:.55;pointer-events:none}
-</style></head><body><div id="app"><div class="composer"><textarea id="message" class="message" rows="1" placeholder="Message (Ctrl+Enter para criar commit JW)"></textarea><div class="action-wrap"><button id="commit" class="commit">✓&nbsp; Commit</button><button id="chevron" class="chevron">⌄</button><div id="actions" class="menu"><div class="menu-item" data-mode="commit">✓&nbsp; Commit</div><div class="menu-item" data-mode="commitDeploy">☁&nbsp; Commit &amp; Deploy</div><div class="menu-item" data-command="jw.deployPreview">◉&nbsp; Simular deploy</div><div class="menu-item" data-command="jw.deploy">↑&nbsp; Executar deploy</div></div></div><div class="toolbar"><button class="tool" data-command="jw.deploy">☁ Deploy</button><button class="tool" id="refresh">↻ Atualizar</button><button class="tool" data-command="jw.openTerminal">⌘ Terminal</button></div></div><div class="section"><div id="sectionTitle" class="section-title"><span id="twisty" class="twisty">⌄</span><span>Changes</span><span id="count" class="count">0</span></div><div id="changes" class="changes"></div></div></div><div id="context" class="menu context"></div>
-<script nonce="${nonce}">const vscode=acquireVsCodeApi(),app=document.getElementById('app'),input=document.getElementById('message'),changes=document.getElementById('changes'),count=document.getElementById('count'),actions=document.getElementById('actions'),context=document.getElementById('context');let state={changes:[]};const send=(m)=>vscode.postMessage(m);input.addEventListener('input',()=>send({type:'message',value:input.value}));input.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();commit('commit')}});function commit(mode){send({type:'commit',mode,value:input.value})}document.getElementById('commit').onclick=()=>commit('commit');document.getElementById('chevron').onclick=e=>{e.stopPropagation();actions.classList.toggle('open')};document.getElementById('refresh').onclick=()=>send({type:'refresh'});document.querySelectorAll('[data-command]').forEach(el=>el.onclick=()=>send({type:'command',command:el.dataset.command}));document.querySelectorAll('[data-mode]').forEach(el=>el.onclick=()=>commit(el.dataset.mode));document.getElementById('sectionTitle').onclick=()=>{changes.classList.toggle('collapsed');document.getElementById('twisty').textContent=changes.classList.contains('collapsed')?'›':'⌄'};document.addEventListener('click',()=>{actions.classList.remove('open');context.classList.remove('open')});function menuAt(e,c){e.preventDefault();e.stopPropagation();context.textContent='';[['Abrir comparação','open'],['Adicionar arquivo ao .jwignore','ignoreFile'],['Adicionar pasta ao .jwignore','ignoreFolder'],['Abrir .jwignore','openIgnore'],['Copiar caminho','copyPath']].forEach(([label,type])=>{const item=document.createElement('div');item.className='menu-item';item.textContent=label;item.onclick=()=>send(type==='open'?{type,change:c}:type==='openIgnore'?{type}:{type,path:c.path});context.appendChild(item)});context.style.left=Math.min(e.clientX,innerWidth-220)+'px';context.style.top=Math.min(e.clientY,innerHeight-120)+'px';context.classList.add('open')}function render(){count.textContent=state.changes.length;changes.textContent='';if(!state.initialized){const el=document.createElement('div');el.className='empty';el.textContent='Projeto não inicializado. Use JW Deploy: Inicializar projeto.';changes.appendChild(el);return}if(state.error){const el=document.createElement('div');el.className='error';el.textContent=state.error;changes.appendChild(el);return}if(!state.changes.length){const el=document.createElement('div');el.className='empty';el.textContent='Nenhuma alteração pendente.';changes.appendChild(el);return}state.changes.forEach(c=>{const row=document.createElement('div');row.className='change '+(c.status==='D'?'deleted':'');const parts=c.path.split('/'),name=parts.pop(),folder=parts.join('/');row.innerHTML='<span class="file-icon">◇</span>';const n=document.createElement('span');n.className='name';n.textContent=name;row.appendChild(n);if(folder){const f=document.createElement('span');f.className='folder';f.textContent=folder;row.appendChild(f)}const s=document.createElement('span');s.className='status '+c.status;s.textContent=c.status;row.appendChild(s);const more=document.createElement('button');more.className='more';more.textContent='⋯';more.title='Ações JW';more.onclick=e=>menuAt(e,c);row.appendChild(more);row.ondblclick=()=>send({type:'open',change:c});row.oncontextmenu=e=>menuAt(e,c);changes.appendChild(row)})}window.addEventListener('message',e=>{const m=e.data;if(m.type==='state'){state=m;render()}if(m.type==='error'){state={initialized:true,changes:m.changes||[],error:m.message};render()}if(m.type==='busy')app.classList.toggle('busy',m.value);if(m.type==='clearMessage')input.value=''});send({type:'ready'});</script></body></html>`;
+    return `<!doctype html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>
+* { box-sizing: border-box; }
+body {
+  padding: 0 8px 12px;
+  margin: 0;
+  color: var(--vscode-foreground);
+  font: 13px var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);
+  user-select: none;
+}
+.composer { padding-top: 4px; }
+.message-box-wrap { position: relative; }
+.message {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  resize: vertical;
+  padding: 6px 8px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  outline: none;
+  font: inherit;
+  line-height: 1.3;
+}
+.message:focus { border-color: var(--vscode-focusBorder); }
+.action-wrap {
+  position: relative;
+  display: flex;
+  margin-top: 8px;
+}
+.commit {
+  flex: 1;
+  height: 26px;
+  border: 0;
+  border-radius: 2px 0 0 2px;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.commit:hover, .chevron:hover { background: var(--vscode-button-hoverBackground); }
+.chevron {
+  width: 28px;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--vscode-button-foreground) 30%, transparent);
+  border-radius: 0 2px 2px 0;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+}
+.menu {
+  display: none;
+  position: absolute;
+  z-index: 50;
+  right: 0;
+  top: 29px;
+  min-width: 200px;
+  padding: 4px 0;
+  background: var(--vscode-menu-background, #252526);
+  color: var(--vscode-menu-foreground, #cccccc);
+  border: 1px solid var(--vscode-menu-border, #454545);
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0,0,0,0.36));
+  border-radius: 3px;
+}
+.menu.open { display: block; }
+.menu-item {
+  padding: 5px 12px;
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.menu-item:hover {
+  background: var(--vscode-menu-selectionBackground, #04395e);
+  color: var(--vscode-menu-selectionForeground, #ffffff);
+}
+.toolbar-quick {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+.tool {
+  border: 1px solid var(--vscode-button-secondaryBorder, transparent);
+  background: var(--vscode-button-secondaryBackground, rgba(255,255,255,0.06));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  padding: 3px 8px;
+  cursor: pointer;
+  border-radius: 3px;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tool:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(255,255,255,0.12)); }
+
+/* Section Header */
+.section { margin: 12px -8px 0; }
+.section-header {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 6px 0 8px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--vscode-sideBarSectionHeader-foreground, inherit);
+}
+.section-header:hover { background: var(--vscode-list-hoverBackground); }
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  overflow: hidden;
+}
+.twisty {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--vscode-icon-foreground);
+}
+.header-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--vscode-badge-background, #4d4d4d);
+  color: var(--vscode-badge-foreground, #ffffff);
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: 4px;
+}
+.header-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+.section-header:hover .header-actions { display: flex; }
+.header-btn {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  cursor: pointer;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  padding: 0;
+}
+.header-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(255,255,255,0.1)); }
+
+/* Tree & List Container */
+.changes.collapsed { display: none; }
+.tree-container { padding: 2px 0; }
+
+/* Tree Node Rows */
+.tree-row {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 2px;
+  position: relative;
+}
+.tree-row:hover { background: var(--vscode-list-hoverBackground, rgba(255,255,255,0.07)); }
+.tree-row.active { background: var(--vscode-list-activeSelectionBackground, #04395e); color: var(--vscode-list-activeSelectionForeground, #fff); }
+
+/* Tree Folder */
+.folder-row { font-size: 12.5px; font-weight: 500; }
+.folder-twisty {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--vscode-icon-foreground);
+}
+.folder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  margin-right: 4px;
+  font-size: 13px;
+  color: var(--vscode-symbolIcon-folderForeground, #dcb67a);
+}
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vscode-foreground);
+}
+.folder-badge {
+  margin-left: auto;
+  margin-right: 8px;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+  font-weight: 600;
+}
+
+/* Tree File */
+.file-row { font-size: 12.5px; }
+.file-row.deleted .file-name { text-decoration: line-through; opacity: 0.75; }
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vscode-foreground);
+}
+.file-folder-desc {
+  margin-left: 6px;
+  color: var(--vscode-descriptionForeground, #888);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-status {
+  margin-left: auto;
+  padding: 0 8px 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.file-status.A, .file-status.U { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); }
+.file-status.M { color: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); }
+.file-status.D { color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.file-status.R { color: var(--vscode-gitDecoration-renamedResourceForeground, #73c991); }
+
+.more-btn {
+  display: none;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  cursor: pointer;
+  padding: 0 4px;
+  margin-right: 4px;
+  border-radius: 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+.tree-row:hover .more-btn { display: block; }
+.more-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(255,255,255,0.15)); }
+
+.folder-icon-svg, .file-icon-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+.folder-icon-svg svg, .file-icon-svg svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+/* Folder Children Group */
+.folder-children { display: block; }
+.folder-children.collapsed { display: none; }
+
+.empty, .error {
+  padding: 12px 14px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.45;
+  font-size: 12.5px;
+}
+.error { color: var(--vscode-errorForeground); }
+.context { position: fixed; top: 0; left: 0; }
+.busy { opacity: .55; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="composer">
+    <div class="message-box-wrap">
+      <textarea id="message" class="message" rows="1" placeholder="Mensagem (Ctrl+Enter para fazer commit JW)"></textarea>
+    </div>
+    <div class="action-wrap">
+      <button id="commit" class="commit"><span>✓</span> Confirmação</button>
+      <button id="chevron" class="chevron" title="Mais opções">⌄</button>
+      <div id="actions" class="menu">
+        <div class="menu-item" data-mode="commit"><span>✓</span> Commit JW</div>
+        <div class="menu-item" data-mode="commitDeploy"><span>☁</span> Commit &amp; Deploy JW</div>
+        <div class="menu-item" data-command="jw.deployPreview"><span>◉</span> Simular deploy</div>
+        <div class="menu-item" data-command="jw.deploy"><span>↑</span> Executar deploy</div>
+      </div>
+    </div>
+    <div class="toolbar-quick">
+      <button class="tool" data-command="jw.deploy"><span>☁</span> Deploy</button>
+      <button class="tool" id="refresh"><span>↻</span> Atualizar</button>
+      <button class="tool" data-command="jw.openTerminal"><span>⌘</span> Terminal</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div id="sectionHeader" class="section-header">
+      <div class="section-title">
+        <span id="twisty" class="twisty">⌄</span>
+        <span>Alterações</span>
+        <span id="count" class="header-count">0</span>
+      </div>
+      <div class="header-actions" onclick="event.stopPropagation()">
+        <button id="btnToggleView" class="header-btn" title="Alternar modo de exibição (Árvore / Lista)">☵</button>
+        <button id="btnCollapseAll" class="header-btn" title="Recolher todas as pastas">⇱</button>
+        <button id="btnRefreshSection" class="header-btn" title="Atualizar">↻</button>
+      </div>
+    </div>
+    <div id="changes" class="changes"></div>
+  </div>
+</div>
+
+<div id="context" class="menu context"></div>
+
+<script nonce="${nonce}">
+const vscode = acquireVsCodeApi();
+const app = document.getElementById('app');
+const input = document.getElementById('message');
+const changes = document.getElementById('changes');
+const count = document.getElementById('count');
+const actions = document.getElementById('actions');
+const context = document.getElementById('context');
+const btnToggleView = document.getElementById('btnToggleView');
+const btnCollapseAll = document.getElementById('btnCollapseAll');
+const btnRefreshSection = document.getElementById('btnRefreshSection');
+
+let state = { changes: [] };
+let viewMode = 'tree';
+const collapsedDirs = new Set();
+
+const send = (m) => vscode.postMessage(m);
+
+input.addEventListener('input', () => send({ type: 'message', value: input.value }));
+input.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    commit('commit');
+  }
+});
+
+function commit(mode) {
+  send({ type: 'commit', mode, value: input.value });
+}
+
+document.getElementById('commit').onclick = () => commit('commit');
+document.getElementById('chevron').onclick = (e) => {
+  e.stopPropagation();
+  actions.classList.toggle('open');
+};
+document.getElementById('refresh').onclick = () => send({ type: 'refresh' });
+btnRefreshSection.onclick = () => send({ type: 'refresh' });
+
+document.querySelectorAll('[data-command]').forEach((el) => {
+  el.onclick = () => send({ type: 'command', command: el.dataset.command });
+});
+document.querySelectorAll('[data-mode]').forEach((el) => {
+  el.onclick = () => commit(el.dataset.mode);
+});
+
+document.getElementById('sectionHeader').onclick = () => {
+  changes.classList.toggle('collapsed');
+  document.getElementById('twisty').textContent = changes.classList.contains('collapsed') ? '›' : '⌄';
+};
+
+btnToggleView.onclick = (e) => {
+  e.stopPropagation();
+  viewMode = viewMode === 'tree' ? 'list' : 'tree';
+  btnToggleView.textContent = viewMode === 'tree' ? '☵' : '☷';
+  btnToggleView.title = viewMode === 'tree' ? 'Visualizar como lista' : 'Visualizar como árvore';
+  render();
+};
+
+btnCollapseAll.onclick = (e) => {
+  e.stopPropagation();
+  const allFolderChildren = changes.querySelectorAll('.folder-children');
+  const allFolderTwisties = changes.querySelectorAll('.folder-twisty');
+  allFolderChildren.forEach((el) => el.classList.add('collapsed'));
+  allFolderTwisties.forEach((el) => el.textContent = '›');
+  changes.querySelectorAll('[data-dirpath]').forEach((el) => {
+    collapsedDirs.add(el.dataset.dirpath);
+  });
+};
+
+document.addEventListener('click', () => {
+  actions.classList.remove('open');
+  context.classList.remove('open');
+});
+
+const MATERIAL_ICONS = {
+  folder: '<svg viewBox="0 0 16 16" fill="none"><path d="M1.5 3C1.5 2.45 1.95 2 2.5 2H6L7.5 3.5H13.5C14.05 3.5 14.5 3.95 14.5 4.5V12.5C14.5 13.05 14.05 13.5 13.5 13.5H2.5C1.95 13.5 1.5 13.05 1.5 12.5V3Z" fill="#FFA000"/><path d="M1.5 5.5H14.5V12.5C14.5 13.05 14.05 13.5 13.5 13.5H2.5C1.95 13.5 1.5 13.05 1.5 12.5V5.5Z" fill="#FFCA28"/></svg>',
+  folderOpen: '<svg viewBox="0 0 16 16" fill="none"><path d="M1.5 3C1.5 2.45 1.95 2 2.5 2H6L7.5 3.5H13.5C14.05 3.5 14.5 3.95 14.5 4.5V12.5C14.5 13.05 14.05 13.5 13.5 13.5H2.5C1.95 13.5 1.5 13.05 1.5 12.5V3Z" fill="#FFA000"/><path d="M1.5 7H14.5L13 13.5H1.5V7Z" fill="#FFD54F"/></svg>',
+  cs: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#68217A"/><path d="M7.8 8C7.8 6.5 6.7 5.4 5.2 5.4C3.7 5.4 2.6 6.5 2.6 8C2.6 9.5 3.7 10.6 5.2 10.6C6.7 10.6 7.8 9.5 7.8 8Z" stroke="#FFFFFF" stroke-width="1.2" fill="none"/><path d="M6.8 6.5C6.4 5.9 5.8 5.6 5.2 5.6C3.9 5.6 2.9 6.7 2.9 8C2.9 9.3 3.9 10.4 5.2 10.4C5.8 10.4 6.4 10.1 6.8 9.5" stroke="#FFFFFF" stroke-width="1.2" fill="none"/><text x="11.5" y="11" fill="#fff" font-family="sans-serif" font-size="7.5" font-weight="bold" text-anchor="middle">#</text></svg>',
+  ts: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#3178C6"/><text x="8" y="11.5" fill="#fff" font-family="Segoe UI, sans-serif" font-size="9" font-weight="bold" text-anchor="middle">TS</text></svg>',
+  angular: '<svg viewBox="0 0 16 16" fill="none"><path d="M8 1.5L1.5 3.8L2.5 11.5L8 14.5L13.5 11.5L14.5 3.8L8 1.5Z" fill="#DD0031"/><path d="M8 1.5V14.5L13.5 11.5L14.5 3.8L8 1.5Z" fill="#C3002F"/><path d="M8 3.5L4.5 11.2H6L6.7 9.5H9.3L10 11.2H11.5L8 3.5ZM8 6.2L8.8 8.2H7.2L8 6.2Z" fill="#FFFFFF"/></svg>',
+  js: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#F7DF1E"/><text x="8" y="11.5" fill="#000" font-family="Segoe UI, sans-serif" font-size="9" font-weight="bold" text-anchor="middle">JS</text></svg>',
+  react: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#20232A"/><ellipse cx="8" cy="8" rx="6" ry="2.2" stroke="#00D8FF" stroke-width="0.8" transform="rotate(0 8 8)"/><ellipse cx="8" cy="8" rx="6" ry="2.2" stroke="#00D8FF" stroke-width="0.8" transform="rotate(60 8 8)"/><ellipse cx="8" cy="8" rx="6" ry="2.2" stroke="#00D8FF" stroke-width="0.8" transform="rotate(120 8 8)"/><circle cx="8" cy="8" r="1.2" fill="#00D8FF"/></svg>',
+  html: '<svg viewBox="0 0 16 16" fill="none"><path d="M2 1.5L3.2 13.5L8 15L12.8 13.5L14 1.5H2Z" fill="#E44D26"/><path d="M8 2.7V13.8L11.8 12.7L12.8 2.7H8Z" fill="#F16529"/><path d="M5.2 4.5H10.8L10.6 6.3H6.8L7 8.2H10.4L10 11.5L8 12.1L6 11.5L5.9 9.8H4.2L4.4 12.6L8 13.6L11.6 12.6L12.2 4.5H5.2Z" fill="#FFFFFF"/></svg>',
+  css: '<svg viewBox="0 0 16 16" fill="none"><path d="M2 1.5L3.2 13.5L8 15L12.8 13.5L14 1.5H2Z" fill="#1572B6"/><path d="M8 2.7V13.8L11.8 12.7L12.8 2.7H8Z" fill="#33A9DC"/><path d="M5.2 4.5H10.8L10.6 6.3H6.8L7 8.2H10.4L10 11.5L8 12.1L6 11.5L5.9 9.8H4.2L4.4 12.6L8 13.6L11.6 12.6L12.2 4.5H5.2Z" fill="#FFFFFF"/></svg>',
+  scss: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#C6538C"/><text x="8" y="11.5" fill="#fff" font-family="Segoe UI, sans-serif" font-size="8" font-weight="bold" text-anchor="middle">SCSS</text></svg>',
+  json: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#FFB300"/><text x="8" y="11.5" fill="#000" font-family="Segoe UI, sans-serif" font-size="10" font-weight="bold" text-anchor="middle">{}</text></svg>',
+  config: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" fill="#546E7A"/><path d="M8 5C6.34 5 5 6.34 5 8C5 9.66 6.34 11 8 11C9.66 11 11 9.66 11 8C11 6.34 9.66 5 8 5ZM8 9.5C7.17 9.5 6.5 8.83 6.5 8C6.5 7.17 7.17 6.5 8 6.5C8.83 6.5 9.5 7.17 9.5 8C9.5 8.83 8.83 9.5 8 9.5Z" fill="#ECEFF1"/></svg>',
+  md: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#083FA1"/><path d="M2.5 4.5V11.5H4.5V8L6 10L7.5 8V11.5H9.5V4.5H7.5L6 7L4.5 4.5H2.5ZM12 4.5V8.5H10.5L12.5 11.5L14.5 8.5H13V4.5H12Z" fill="#FFFFFF"/></svg>',
+  git: '<svg viewBox="0 0 16 16" fill="none"><path d="M14.7 7.3L8.7 1.3C8.3 0.9 7.7 0.9 7.3 1.3L1.3 7.3C0.9 7.7 0.9 8.3 1.3 8.7L7.3 14.7C7.7 15.1 8.3 15.1 8.7 14.7L14.7 8.7C15.1 8.3 15.1 7.7 14.7 7.3Z" fill="#F05032"/><circle cx="6" cy="8" r="1.3" fill="#FFFFFF"/><circle cx="10" cy="6" r="1.3" fill="#FFFFFF"/><circle cx="10" cy="10" r="1.3" fill="#FFFFFF"/></svg>',
+  image: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#26A69A"/><circle cx="5" cy="5" r="1.5" fill="#E0F2F1"/><path d="M2 13L6 8L9 11.5L11 9L14 13H2Z" fill="#B2DFDB"/></svg>',
+  sql: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#F29111"/><ellipse cx="8" cy="4" rx="5" ry="2" fill="#FFE082"/><path d="M3 4V12C3 13.1 5.2 14 8 14C10.8 14 13 13.1 13 12V4" stroke="#FFE082" stroke-width="1.2"/></svg>',
+  python: '<svg viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="3" fill="#3776AB"/><path d="M8 2.5C5.5 2.5 5.5 3.5 5.5 3.5V5H8V5.5H4C2.5 5.5 2.5 7.5 2.5 7.5C2.5 8.8 3.5 8.8 3.5 8.8H4.5V7.5C4.5 6.4 5.4 5.5 6.5 5.5H8.5C9.6 5.5 10.5 4.6 10.5 3.5C10.5 2.5 9.5 2.5 8 2.5Z" fill="#FFD43B"/><circle cx="6.5" cy="3.5" r="0.6" fill="#3776AB"/><circle cx="9.5" cy="12.5" r="0.6" fill="#FFD43B"/></svg>',
+  php: '<svg viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="8" rx="7" ry="4.5" fill="#777BB4"/><text x="8" y="10.5" fill="#fff" font-family="Segoe UI, sans-serif" font-size="7" font-weight="bold" text-anchor="middle">php</text></svg>',
+  file: '<svg viewBox="0 0 16 16" fill="none"><path d="M3 2C3 1.45 3.45 1 4 1H10L13 4V14C13 14.55 12.55 15 12 15H4C3.45 15 3 14.55 3 14V2Z" fill="#90A4AE"/><path d="M10 1V4H13L10 1Z" fill="#CFD8DC"/></svg>'
+};
+
+function getFileIcon(filename) {
+  const lower = (filename || '').toLowerCase();
+  const ext = lower.split('.').pop();
+  let svg = MATERIAL_ICONS.file;
+
+  if (lower.startsWith('appsettings') && lower.endsWith('.json')) svg = MATERIAL_ICONS.config;
+  else if (lower.endsWith('.component.ts') || lower.endsWith('.service.ts') || lower.endsWith('.module.ts') || lower.endsWith('.directive.ts')) svg = MATERIAL_ICONS.angular;
+  else if (lower.endsWith('.tsx') || lower.endsWith('.jsx')) svg = MATERIAL_ICONS.react;
+  else if (ext === 'cs') svg = MATERIAL_ICONS.cs;
+  else if (ext === 'ts') svg = MATERIAL_ICONS.ts;
+  else if (ext === 'js' || ext === 'mjs' || ext === 'cjs') svg = MATERIAL_ICONS.js;
+  else if (ext === 'html' || ext === 'htm') svg = MATERIAL_ICONS.html;
+  else if (ext === 'css') svg = MATERIAL_ICONS.css;
+  else if (ext === 'scss' || ext === 'sass' || ext === 'less') svg = MATERIAL_ICONS.scss;
+  else if (ext === 'json' || ext === 'json5') svg = MATERIAL_ICONS.json;
+  else if (lower === '.gitignore' || lower === '.jwignore') svg = MATERIAL_ICONS.git;
+  else if (lower.startsWith('.env') || ext === 'config' || ext === 'yml' || ext === 'yaml' || ext === 'xml') svg = MATERIAL_ICONS.config;
+  else if (ext === 'md' || ext === 'markdown') svg = MATERIAL_ICONS.md;
+  else if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'ico', 'webp'].includes(ext)) svg = MATERIAL_ICONS.image;
+  else if (['sql', 'db', 'sqlite'].includes(ext)) svg = MATERIAL_ICONS.sql;
+  else if (ext === 'py') svg = MATERIAL_ICONS.python;
+  else if (ext === 'php') svg = MATERIAL_ICONS.php;
+
+  return '<span class="file-icon-svg">' + svg + '</span>';
+}
+
+function getFolderIcon(isCollapsed) {
+  return '<span class="folder-icon-svg">' + (isCollapsed ? MATERIAL_ICONS.folder : MATERIAL_ICONS.folderOpen) + '</span>';
+}
+
+function menuAt(e, item, isDir = false) {
+  e.preventDefault();
+  e.stopPropagation();
+  context.textContent = '';
+
+  const options = isDir ? [
+    ['Adicionar pasta ao .jwignore', () => send({ type: 'ignoreFolder', path: item.path })],
+    ['Abrir .jwignore', () => send({ type: 'openIgnore' })],
+    ['Copiar caminho', () => send({ type: 'copyPath', path: item.path })],
+  ] : [
+    ['Abrir comparação', () => send({ type: 'open', change: item.change || item })],
+    ['Adicionar arquivo ao .jwignore', () => send({ type: 'ignoreFile', path: (item.change || item).path })],
+    ['Adicionar pasta ao .jwignore', () => send({ type: 'ignoreFolder', path: (item.change || item).path })],
+    ['Abrir .jwignore', () => send({ type: 'openIgnore' })],
+    ['Copiar caminho', () => send({ type: 'copyPath', path: (item.change || item).path })],
+  ];
+
+  options.forEach(([label, action]) => {
+    const el = document.createElement('div');
+    el.className = 'menu-item';
+    el.textContent = label;
+    el.onclick = action;
+    context.appendChild(el);
+  });
+
+  context.style.left = Math.min(e.clientX, innerWidth - 220) + 'px';
+  context.style.top = Math.min(e.clientY, innerHeight - 140) + 'px';
+  context.classList.add('open');
+}
+
+function buildTreeNodes(changesList) {
+  const root = { name: '', path: '', children: new Map(), files: [] };
+
+  for (const change of changesList) {
+    const rawPath = String(change.path || '').replace(/\\\\/g, '/').replace(/^\\//, '');
+    const parts = rawPath.split('/');
+    const fileName = parts.pop();
+
+    let curr = root;
+    let accumulatedPath = '';
+    for (const part of parts) {
+      accumulatedPath = accumulatedPath ? accumulatedPath + '/' + part : part;
+      if (!curr.children.has(part)) {
+        curr.children.set(part, {
+          name: part,
+          path: accumulatedPath,
+          children: new Map(),
+          files: [],
+        });
+      }
+      curr = curr.children.get(part);
+    }
+
+    curr.files.push({
+      type: 'file',
+      name: fileName,
+      path: rawPath,
+      change,
+    });
+  }
+
+  function processNode(node, isRoot = false) {
+    let subDirs = Array.from(node.children.values()).map((child) => processNode(child, false));
+    let files = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
+
+    let displayName = node.name;
+    let finalPath = node.path;
+
+    if (!isRoot) {
+      while (files.length === 0 && subDirs.length === 1) {
+        const onlyChild = subDirs[0];
+        displayName = displayName + ' \\\\ ' + onlyChild.name;
+        finalPath = onlyChild.path;
+        files = onlyChild.files;
+        subDirs = onlyChild.subDirs;
+      }
+    }
+
+    subDirs.sort((a, b) => a.name.localeCompare(b.name));
+    const totalCount = files.length + subDirs.reduce((acc, d) => acc + d.changeCount, 0);
+
+    return {
+      type: 'dir',
+      name: displayName,
+      path: finalPath,
+      subDirs,
+      files,
+      changeCount: totalCount,
+      allChildren: [...subDirs, ...files],
+    };
+  }
+
+  return processNode(root, true).allChildren;
+}
+
+function renderTree(nodes, container, depth = 0) {
+  nodes.forEach((node) => {
+    if (node.type === 'dir') {
+      const isCollapsed = collapsedDirs.has(node.path);
+      const folderWrap = document.createElement('div');
+      folderWrap.className = 'folder-group';
+
+      const folderRow = document.createElement('div');
+      folderRow.className = 'tree-row folder-row';
+      folderRow.dataset.dirpath = node.path;
+      folderRow.style.paddingLeft = (depth * 14 + 8) + 'px';
+
+      const twisty = document.createElement('span');
+      twisty.className = 'folder-twisty';
+      twisty.textContent = isCollapsed ? '›' : '⌄';
+      folderRow.appendChild(twisty);
+
+      const fIcon = document.createElement('span');
+      fIcon.innerHTML = getFolderIcon(isCollapsed);
+      folderRow.appendChild(fIcon.firstElementChild);
+
+      const fName = document.createElement('span');
+      fName.className = 'folder-name';
+      fName.textContent = node.name;
+      folderRow.appendChild(fName);
+
+      const fBadge = document.createElement('span');
+      fBadge.className = 'folder-badge';
+      fBadge.textContent = node.changeCount;
+      folderRow.appendChild(fBadge);
+
+      const more = document.createElement('button');
+      more.className = 'more-btn';
+      more.textContent = '⋯';
+      more.title = 'Ações da pasta';
+      more.onclick = (e) => menuAt(e, node, true);
+      folderRow.appendChild(more);
+
+      const childrenContainer = document.createElement('div');
+      childrenContainer.className = 'folder-children' + (isCollapsed ? ' collapsed' : '');
+
+      folderRow.onclick = (e) => {
+        e.stopPropagation();
+        const currentIcon = folderRow.querySelector('.folder-icon-svg');
+        if (collapsedDirs.has(node.path)) {
+          collapsedDirs.delete(node.path);
+          childrenContainer.classList.remove('collapsed');
+          twisty.textContent = '⌄';
+          if (currentIcon) currentIcon.outerHTML = getFolderIcon(false);
+        } else {
+          collapsedDirs.add(node.path);
+          childrenContainer.classList.add('collapsed');
+          twisty.textContent = '›';
+          if (currentIcon) currentIcon.outerHTML = getFolderIcon(true);
+        }
+      };
+
+      folderRow.oncontextmenu = (e) => menuAt(e, node, true);
+
+      folderWrap.appendChild(folderRow);
+      folderWrap.appendChild(childrenContainer);
+      container.appendChild(folderWrap);
+
+      renderTree(node.allChildren, childrenContainer, depth + 1);
+    } else {
+      const fileRow = document.createElement('div');
+      fileRow.className = 'tree-row file-row' + (node.change.status === 'D' ? ' deleted' : '');
+      fileRow.style.paddingLeft = (depth * 14 + 24) + 'px';
+
+      fileRow.innerHTML = getFileIcon(node.name);
+
+      const fName = document.createElement('span');
+      fName.className = 'file-name';
+      fName.textContent = node.name;
+      fileRow.appendChild(fName);
+
+      const fStatus = document.createElement('span');
+      fStatus.className = 'file-status ' + (node.change.status || 'M');
+      fStatus.textContent = node.change.status || 'M';
+      fileRow.appendChild(fStatus);
+
+      const more = document.createElement('button');
+      more.className = 'more-btn';
+      more.textContent = '⋯';
+      more.title = 'Ações JW';
+      more.onclick = (e) => menuAt(e, node, false);
+      fileRow.appendChild(more);
+
+      fileRow.onclick = () => send({ type: 'open', change: node.change });
+      fileRow.oncontextmenu = (e) => menuAt(e, node, false);
+
+      container.appendChild(fileRow);
+    }
+  });
+}
+
+function renderList(changesList, container) {
+  changesList.forEach((c) => {
+    const row = document.createElement('div');
+    row.className = 'tree-row file-row' + (c.status === 'D' ? ' deleted' : '');
+    row.style.paddingLeft = '12px';
+
+    const parts = c.path.split('/');
+    const name = parts.pop();
+    const folder = parts.join('/');
+
+    row.innerHTML = getFileIcon(name);
+
+    const n = document.createElement('span');
+    n.className = 'file-name';
+    n.textContent = name;
+    row.appendChild(n);
+
+    if (folder) {
+      const f = document.createElement('span');
+      f.className = 'file-folder-desc';
+      f.textContent = folder;
+      row.appendChild(f);
+    }
+
+    const s = document.createElement('span');
+    s.className = 'file-status ' + (c.status || 'M');
+    s.textContent = c.status || 'M';
+    row.appendChild(s);
+
+    const more = document.createElement('button');
+    more.className = 'more-btn';
+    more.textContent = '⋯';
+    more.title = 'Ações JW';
+    more.onclick = (e) => menuAt(e, c, false);
+    row.appendChild(more);
+
+    row.onclick = () => send({ type: 'open', change: c });
+    row.oncontextmenu = (e) => menuAt(e, c, false);
+
+    container.appendChild(row);
+  });
+}
+
+function render() {
+  count.textContent = state.changes.length;
+  changes.textContent = '';
+
+  if (!state.initialized) {
+    const el = document.createElement('div');
+    el.className = 'empty';
+    el.textContent = 'Projeto não inicializado. Use JW Deploy: Inicializar projeto.';
+    changes.appendChild(el);
+    return;
+  }
+  if (state.error) {
+    const el = document.createElement('div');
+    el.className = 'error';
+    el.textContent = state.error;
+    changes.appendChild(el);
+    return;
+  }
+  if (!state.changes.length) {
+    const el = document.createElement('div');
+    el.className = 'empty';
+    el.textContent = 'Nenhuma alteração pendente.';
+    changes.appendChild(el);
+    return;
+  }
+
+  const container = document.createElement('div');
+  container.className = 'tree-container';
+
+  if (viewMode === 'tree') {
+    const treeNodes = buildTreeNodes(state.changes);
+    renderTree(treeNodes, container, 0);
+  } else {
+    renderList(state.changes, container);
+  }
+
+  changes.appendChild(container);
+}
+
+window.addEventListener('message', (e) => {
+  const m = e.data;
+  if (m.type === 'state') {
+    state = m;
+    render();
+  }
+  if (m.type === 'error') {
+    state = { initialized: true, changes: m.changes || [], error: m.message };
+    render();
+  }
+  if (m.type === 'busy') app.classList.toggle('busy', m.value);
+  if (m.type === 'clearMessage') input.value = '';
+});
+
+send({ type: 'ready' });
+</script>
+</body>
+</html>`;
   }
 }
 
-module.exports = { JwPanelProvider, addIgnorePattern, folderPattern, ignorePatternMatches, isIgnoredPath, normalizeItemPath };
+module.exports = {
+  JwPanelProvider,
+  addIgnorePattern,
+  buildChangeTree,
+  folderPattern,
+  ignorePatternMatches,
+  isIgnoredPath,
+  normalizeItemPath,
+};

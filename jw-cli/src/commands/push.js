@@ -163,8 +163,48 @@ async function selectPushServer(cwd, options = {}) {
   const serverNames = configuredServerNames(stored);
   if (serverNames.length === 0) return undefined;
   if (options.serverName) {
-    const selected = serverNames.find((name) => name.toLowerCase() === String(options.serverName).toLowerCase());
-    if (!selected) throw new Error(`O servidor ${options.serverName} não está selecionado neste projeto.`);
+    const query = String(options.serverName).trim();
+    const queryLower = query.toLowerCase();
+    const normalizedQuery = queryLower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    // 1. Exact match (case-insensitive)
+    let selected = serverNames.find((name) => name.toLowerCase() === queryLower);
+
+    // 2. Exact match ignoring accents (e.g. producao === produção)
+    if (!selected) {
+      selected = serverNames.find((name) => {
+        const normName = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return normName === normalizedQuery;
+      });
+    }
+
+    // 3. Alias / prefix matching (e.g. prod -> produção/producao/production, dev -> desenvolvimento/development, hml -> homologação/homolog)
+    if (!selected) {
+      selected = serverNames.find((name) => {
+        const normName = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (normName.startsWith(normalizedQuery)) return true;
+        if (normalizedQuery === 'prod' && normName.startsWith('produc')) return true;
+        if (normalizedQuery === 'dev' && normName.startsWith('desenv')) return true;
+        if (normalizedQuery === 'hml' && normName.startsWith('homolog')) return true;
+        if ((normalizedQuery === 'stg' || normalizedQuery === 'staging') && normName.startsWith('stag')) return true;
+        return false;
+      });
+    }
+
+    // 4. Substring match if unique
+    if (!selected) {
+      const matches = serverNames.filter((name) => {
+        const normName = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return normName.includes(normalizedQuery);
+      });
+      if (matches.length === 1) {
+        selected = matches[0];
+      }
+    }
+
+    if (!selected) {
+      throw new Error(`O servidor ${options.serverName} não está selecionado neste projeto.`);
+    }
     return selected;
   }
   const prompt = options.prompt || await loadPrompt();

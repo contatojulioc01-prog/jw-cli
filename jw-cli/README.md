@@ -30,7 +30,7 @@ Na raiz do projeto que será publicado:
 jw config
 jw init
 jw status
-jw commit -m "Primeira publicação"
+jw commit
 jw push --dry-run
 jw push
 ```
@@ -44,7 +44,7 @@ O `jw config` cadastra ou edita servidores globais em `%APPDATA%\jw\config.json`
 | `jw init` | Cria `.jw`, `.jwignore` e `.jwdata/state.json`. |
 | `jw status` | Mostra arquivos adicionados, modificados e removidos desde o último commit. |
 | `jw diff` | Mostra as diferenças de conteúdo antes do próximo commit. |
-| `jw commit -m "mensagem"` | Registra todas as alterações locais em um snapshot. |
+| `jw commit [-m "mensagem"]` | Registra todas as alterações locais em um snapshot. Sem `-m`, usa `Commit sem mensagem`. |
 | `jw log` | Lista commits do mais recente ao mais antigo e indica se já foram enviados. |
 | `jw push` | Cria backup, envia commits pendentes, atualiza o manifest e o estado local. |
 | `jw deploy` | Alias de `jw push`. |
