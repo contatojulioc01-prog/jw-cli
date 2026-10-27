@@ -6,7 +6,8 @@
   "publisher": "garotodeprograma",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.85.0",
+    "node": ">=26.0.0"
   },
   "categories": [
     "Other"
@@ -250,6 +251,6 @@
     "package": "vsce package --allow-missing-repository --out ../dist/extensions/jw-deploy.vsix"
   },
   "devDependencies": {
-    "@vscode/vsce": "^3.9.2"
+    "@vscode/vsce": "^4.0.0"
   }
 }
