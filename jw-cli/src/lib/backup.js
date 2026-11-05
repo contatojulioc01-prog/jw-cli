@@ -2,7 +2,15 @@ const fs = require('fs');
 const fsPromises = require('fs/promises');
 const os = require('os');
 const path = require('path');
-const archiver = require('archiver');
+const archiverModule = require('archiver');
+
+function createArchive(format, options) {
+  if (typeof archiverModule === 'function') return archiverModule(format, options);
+  if (archiverModule && typeof archiverModule.default === 'function') return archiverModule.default(format, options);
+  if (format === 'zip' && archiverModule.ZipArchive) return new archiverModule.ZipArchive(options);
+  if (format === 'tar' && archiverModule.TarArchive) return new archiverModule.TarArchive(options);
+  throw new Error(`Formato de arquivo não suportado: ${format}`);
+}
 const { logWarn } = require('./logger');
 
 function pad(value) {
@@ -108,7 +116,7 @@ async function archiveDirectory(sourceDirectory, archivePath, format) {
   if (format !== 'tar.gz') throw new Error(`formato de backup não suportado: ${format}. Use tar.gz`);
   await new Promise((resolve, reject) => {
     const output = fs.createWriteStream(archivePath);
-    const archive = archiver('tar', { gzip: true, gzipOptions: { level: 9 } });
+    const archive = createArchive('tar', { gzip: true, gzipOptions: { level: 9 } });
     let settled = false;
     const finish = (error) => {
       if (settled) return;

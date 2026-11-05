@@ -1,4 +1,5 @@
-const chalk = require('chalk');
+const chalkModule = require('chalk');
+const chalk = chalkModule.default || chalkModule;
 
 const MAX_TEXT_BYTES = 512 * 1024;
 const MAX_CHANGED_LINES = 200;

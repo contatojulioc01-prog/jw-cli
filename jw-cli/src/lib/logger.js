@@ -1,4 +1,5 @@
-const chalk = require('chalk');
+const chalkModule = require('chalk');
+const chalk = chalkModule.default || chalkModule;
 
 function logSuccess(message) {
   console.log(chalk.green(message));

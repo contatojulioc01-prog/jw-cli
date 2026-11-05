@@ -1,5 +1,6 @@
 const { Command } = require('commander');
-const chalk = require('chalk');
+const chalkModule = require('chalk');
+const chalk = chalkModule.default || chalkModule;
 const { logInfo, logWarn } = require('../lib/logger');
 const { ensureInitialized, loadState } = require('../lib/project-state');
 

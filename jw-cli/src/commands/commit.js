@@ -5,7 +5,7 @@ const { filterSnapshot, getDeployPaths } = require('../lib/deploy-paths');
 const { logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { storeSnapshotObjects } = require('../lib/object-store');
 const { loadConfig } = require('../lib/project-config');
-const { ensureInitialized, getLastSnapshot, loadState, saveState } = require('../lib/project-state');
+const { ensureDataDirectory, ensureInitialized, getLastSnapshot, loadState, saveState } = require('../lib/project-state');
 const { ProgressBar } = require('../lib/progress-bar');
 const { filterIgnoredSnapshot, scanProject } = require('../lib/scanner');
 
@@ -22,6 +22,7 @@ async function runCommit(message, options = {}) {
 
   const cwd = options.cwd || process.cwd();
   await ensureInitialized(cwd);
+  await ensureDataDirectory(cwd);
   const config = await loadConfig(cwd, { serverConfig: options.serverConfig });
   const state = await loadState(cwd);
   const deployPaths = getDeployPaths(config);
