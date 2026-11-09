@@ -1,6 +1,8 @@
 const fs = require('fs/promises');
 const os = require('os');
 const path = require('path');
+const { exec } = require('child_process');
+const { promisify } = require('util');
 const { randomUUID } = require('crypto');
 const { Command } = require('commander');
 const {
@@ -11,12 +13,18 @@ const { getDeployPaths, projectSnapshot } = require('../lib/deploy-paths');
 const { computeDiff } = require('../lib/diff');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { appendDeploy } = require('../lib/manifest');
+const { pruneBackups } = require('../lib/prune');
+const { acquireDeployLock, releaseDeployLock } = require('../lib/lock');
+const { performHealthCheck } = require('../lib/health-check');
+const { runRollback } = require('./rollback');
 const {
   configuredServerNames, loadConfig, loadStoredConfig, saveConfig,
 } = require('../lib/project-config');
 const { loadState, saveState } = require('../lib/project-state');
 const { ProgressBar } = require('../lib/progress-bar');
 const { getRemoteClient } = require('../lib/remote');
+
+const execAsync = promisify(exec);
 
 function safeRelativePath(filePath) {
   const normalized = String(filePath).replace(/\\/g, '/');
@@ -95,6 +103,33 @@ function postDeployCommands(config) {
     throw new Error('Comandos pós-deploy requerem conexão SSH.');
   }
   return commands;
+}
+
+function preDeployCommands(config) {
+  if (config.preDeployCommands === undefined) return [];
+  if (!Array.isArray(config.preDeployCommands)) {
+    throw new Error('preDeployCommands deve ser uma lista de comandos no arquivo .jw.');
+  }
+  const commands = config.preDeployCommands.map((command) => String(command).trim());
+  if (commands.some((command) => !command)) {
+    throw new Error('preDeployCommands não pode conter comandos vazios.');
+  }
+  return commands;
+}
+
+async function runPreDeployCommands(cwd, commands, options = {}) {
+  const runner = options.preDeployRunner || (async (cmd, dir) => execAsync(cmd, { cwd: dir, maxBuffer: 10 * 1024 * 1024 }));
+  for (const command of commands) {
+    logInfo(`Executando comando pré-deploy local: ${command}`);
+    try {
+      const result = await runner(command, cwd);
+      const stdout = result && result.stdout ? String(result.stdout).trim() : '';
+      if (stdout) logInfo(stdout);
+    } catch (error) {
+      const details = String(error.stderr || error.stdout || error.message || '').trim();
+      throw new Error(`Falha no comando pré-deploy "${command}"${details ? `: ${details}` : '.'}`);
+    }
+  }
 }
 
 function buildPostDeployCommand(config, deployRoot, command) {
@@ -263,13 +298,13 @@ async function runPush(options = {}) {
   const shouldConfigurePm2 = config.remote.protocol === 'ssh'
     && processCode === null && !shouldCreatePm2;
   const commands = postDeployCommands(config);
+  const preCommands = preDeployCommands(config);
   const backupEnabled = !config.backup || config.backup.enabled !== false;
 
   if (plan.pendingCommits.length === 0) {
     logWarn('nada para enviar, rode jw commit primeiro');
     return null;
   }
-  await preflightLocalFiles(cwd, plan.uploadFiles);
 
   if (options.dryRun) {
     const dateValue = options.now ? options.now() : new Date();
@@ -282,6 +317,7 @@ async function runPush(options = {}) {
     logWarn('DRY RUN: nenhuma conexão será realizada e nenhum arquivo será alterado.');
     if (serverName) logInfo(`Servidor: ${serverName}`);
     logInfo(`Tipo de envio: ${plan.firstPush ? 'primeiro push completo' : 'push incremental'}`);
+    for (const command of preCommands) logInfo(`Comando pré-deploy local: ${command}`);
     logInfo(backupEnabled ? `Backup simulado: ${backupFile}` : 'Backup: desativado para este projeto.');
     if (processCode) logInfo(`PM2: executaria pm2 stop ${processCode} antes e pm2 restart ${processCode} depois do deploy.`);
     if (shouldCreatePm2) logInfo('PM2: criará o processo configurado no init após concluir o deploy.');
@@ -306,20 +342,35 @@ async function runPush(options = {}) {
     };
   }
 
+  if (preCommands.length > 0) {
+    await runPreDeployCommands(cwd, preCommands, options);
+  }
+  await preflightLocalFiles(cwd, plan.uploadFiles);
+
   let client;
   let backupFile;
   let pm2Stopped = false;
   let pm2CreatedDuringPush = false;
+  let lockAcquired = false;
   const uploadedFiles = [];
   const deletedFiles = [];
   const progress = options.progress || new ProgressBar('Push');
   try {
     logInfo(`Conectando ao servidor...`);
     client = await clientFactory(config);
+
     if (processCode) {
       logInfo(`Parando processo PM2: ${processCode}`);
       await runPm2Command(client, 'stop', processCode);
       pm2Stopped = true;
+    }
+
+    if (config.deployLock && config.deployLock.enabled === true) {
+      await acquireDeployLock(client, config, deployRoot, {
+        force: options.forceLock,
+        now: options.now,
+      });
+      lockAcquired = true;
     }
     if (backupEnabled) {
       logInfo('Criando backup de segurança no servidor...');
@@ -327,6 +378,18 @@ async function runPush(options = {}) {
         sourceRoot: deployRoot,
         fileList: plan.backupRemotePaths,
       });
+
+      if (typeof client.list === 'function') {
+        try {
+          const pruneFn = options.pruner || pruneBackups;
+          const pruneResult = await pruneFn(client, config, '7d', { keepAtLeast: 1, now: options.now });
+          if (pruneResult && pruneResult.deleted && pruneResult.deleted.length > 0) {
+            logInfo(`Limpeza automática: ${pruneResult.deleted.length} backup(s) com mais de 7 dias removido(s).`);
+          }
+        } catch (pruneError) {
+          logWarn(`Aviso: falha na limpeza automática de backups: ${pruneError.message}`);
+        }
+      }
     } else {
       logInfo('Backup desativado para este projeto; seguindo com o deploy.');
     }
@@ -425,6 +488,30 @@ async function runPush(options = {}) {
       pm2Stopped = false;
     }
 
+    // Health Check pós-deploy
+    try {
+      await performHealthCheck(client, config, {
+        requestRunner: options.healthCheckRunner,
+        sleepMs: options.healthCheckSleepMs,
+      });
+    } catch (healthError) {
+      logError(`Falha na verificação de integridade pós-deploy: ${healthError.message}`);
+      if (healthError.autoRollback && backupFile) {
+        logWarn('Disparando auto-rollback imediato para restaurar versão estável...');
+        try {
+          await runRollback({
+            cwd,
+            serverName,
+            clientFactory: () => client,
+          });
+          logWarn('Rollback de contingência concluído.');
+        } catch (rollbackErr) {
+          logError(`Falha durante o auto-rollback: ${rollbackErr.message}`);
+        }
+      }
+      throw healthError;
+    }
+
     logSuccess('Deploy concluído com sucesso.');
     logInfo(`Arquivos enviados: ${uploadedFiles.length}`);
     logInfo(`Arquivos deletados: ${deletedFiles.length}`);
@@ -457,6 +544,9 @@ async function runPush(options = {}) {
     error.deletedFiles = [...deletedFiles];
     throw error;
   } finally {
+    if (client && lockAcquired) {
+      await releaseDeployLock(client, deployRoot).catch(() => {});
+    }
     if (client) {
       await client.disconnect().catch((error) => logWarn(`Aviso ao desconectar: ${error.message}`));
     }
@@ -468,9 +558,11 @@ const command = new Command('push')
   .description('Envia as alterações ao servidor remoto')
   .option('--dry-run', 'simula o deploy sem conectar ou alterar arquivos remotos')
   .option('--server <name>', 'servidor selecionado no jw init')
+  .option('--force-lock', 'ignora e substitui bloqueio de deploy concorrente ativo')
   .action((commandOptions) => runPush({
     dryRun: commandOptions.dryRun,
     serverName: commandOptions.server,
+    forceLock: commandOptions.forceLock,
   }));
 
 module.exports = command;

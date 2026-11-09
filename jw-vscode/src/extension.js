@@ -51,8 +51,12 @@ function activate(context) {
       status.text = '$(rocket) JW: não inicializado';
       status.tooltip = 'Clique para atualizar';
     } else {
-      status.text = `$(rocket) JW: ${state.server}`;
-      status.tooltip = `${state.pendingCommits} commit(s) pendente(s) · ${state.destination}`;
+      const activeServer = panel.activeServer || (state.servers && state.servers[0]) || state.server;
+      const count = (state.pendingByServer && state.pendingByServer[activeServer] !== undefined)
+        ? state.pendingByServer[activeServer]
+        : state.pendingCommits;
+      status.text = `$(rocket) JW: ${activeServer} (${count})`;
+      status.tooltip = `${count} commit(s) pendente(s) em ${activeServer} · ${state.destination}`;
     }
     graph.refresh();
     void panel.refresh();
@@ -60,13 +64,19 @@ function activate(context) {
 
   async function execute(args, title, successMessage) {
     try {
-      const result = await runner.run(args, { title });
+      panel.post({ type: 'deployStarted', title, server: panel.activeServer });
+      const result = await runner.run(args, {
+        title,
+        onLine: (line) => panel.handleDeployLogLine(line),
+      });
+      panel.post({ type: 'deployFinished', success: true });
       const showOutput = vscode.workspace.getConfiguration('jw').get('showOutputOnSuccess', true);
       if (showOutput || result) output.show(true);
       if (successMessage) vscode.window.showInformationMessage(successMessage);
       refresh();
       return result;
     } catch (error) {
+      panel.post({ type: 'deployFinished', success: false, error: error.message });
       output.show(true);
       vscode.window.showErrorMessage(`JW Deploy: ${error.message}`);
       return null;
@@ -74,13 +84,10 @@ function activate(context) {
   }
 
   async function chooseDeployServer() {
+    if (panel && panel.activeServer) return panel.activeServer;
     const state = readProjectState(root());
     if (!state.initialized || !state.servers || state.servers.length === 0) return undefined;
-    return vscode.window.showQuickPick(state.servers, {
-      title: 'Servidor de destino',
-      placeHolder: 'Selecione para qual servidor deseja fazer o deploy',
-      ignoreFocusOut: true,
-    });
+    return state.servers[0];
   }
 
   function terminalCommand(args, message) {
@@ -199,6 +206,21 @@ function activate(context) {
         `Executando deploy${server ? ` em ${server}` : ''}...`,
         'Deploy concluído com sucesso.',
       );
+    },
+    'jw.serverChanged': (server) => {
+      if (server) panel.activeServer = server;
+      refresh();
+    },
+    'jw.rollback': async () => {
+      const server = await chooseDeployServer();
+      const serverArgs = server ? ['--server', server] : [];
+      const confirmation = await vscode.window.showWarningMessage(
+        `Deseja reverter (rollback) o último deploy no servidor ${server || 'padrão'}? Um backup de segurança será criado antes da restauração.`,
+        { modal: true },
+        'Executar Rollback',
+      );
+      if (confirmation !== 'Executar Rollback') return;
+      await execute(['rollback', ...serverArgs], `Revertendo deploy em ${server}...`, 'Rollback concluído com sucesso.');
     },
     'jw.restore': async () => {
       const backup = await vscode.window.showInputBox({

@@ -1,0 +1,35 @@
+const { Command } = require('commander');
+const { loadStoredConfig, resolveServer } = require('../lib/project-config');
+const { getRemoteClient } = require('../lib/remote');
+const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
+const { releaseDeployLock } = require('../lib/lock');
+const { remoteDeployRoot } = require('./push');
+
+async function runUnlock(options = {}) {
+  const cwd = options.cwd || process.cwd();
+  const storedConfig = await loadStoredConfig(cwd);
+  const resolved = resolveServer(storedConfig, options.serverName);
+
+  const clientFactory = options.clientFactory || getRemoteClient;
+  const client = await clientFactory(resolved.config);
+
+  try {
+    const deployRoot = remoteDeployRoot(resolved.config);
+    logInfo(`Liberando deploy lock em "${resolved.serverName}"...`);
+    await releaseDeployLock(client, deployRoot);
+    logSuccess(`Bloqueio de deploy liberado com sucesso para "${resolved.serverName}".`);
+  } finally {
+    if (client && typeof client.disconnect === 'function') {
+      await client.disconnect().catch(() => {});
+    }
+  }
+}
+
+const unlockCommand = new Command('unlock')
+  .description('Remove forçadamente o arquivo .jwdeploy.lock do servidor remoto')
+  .option('--server <name>', 'servidor alvo')
+  .action((cmdOptions) => runUnlock({ serverName: cmdOptions.server }));
+
+module.exports = unlockCommand;
+module.exports.runUnlock = runUnlock;
+

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { JwSnapshotProvider, lastSnapshot, parseStatus } = require('./jw-scm');
+const { readProjectState } = require('./project-state');
 
 const STATUS_LABEL = { A: 'Adicionado', M: 'Modificado', D: 'Excluído', U: 'Não rastreado', R: 'Renomeado' };
 
@@ -156,6 +157,8 @@ class JwPanelProvider {
     this.getRoot = getRoot;
     this.view = null;
     this.messageValue = '';
+    this.activeServer = null;
+    this.commitHistory = [];
     this.refreshVersion = 0;
     this.refreshTimer = null;
     this.snapshotProvider = new JwSnapshotProvider(getRoot);
@@ -193,6 +196,49 @@ class JwPanelProvider {
     if (this.view) void this.view.webview.postMessage(value);
   }
 
+  handleDeployLogLine(line) {
+    if (!line) return;
+    let stage = null;
+    let text = line;
+    let percent = null;
+
+    if (line.includes('Executando comando pré-deploy')) {
+      stage = 'pre-deploy';
+    } else if (line.includes('Conectando ao servidor')) {
+      stage = 'connecting';
+    } else if (line.includes('Parando processo PM2')) {
+      stage = 'pm2-stop';
+    } else if (line.includes('Criando backup de segurança') || line.includes('Limpeza automática')) {
+      stage = 'backup';
+    } else if (line.includes('Iniciando transferência')) {
+      stage = 'uploading';
+      percent = 0;
+    } else if (line.includes('Executando comando pós-deploy') || line.includes('Executando comandos pós-deploy')) {
+      stage = 'post-deploy';
+      percent = 100;
+    } else if (line.includes('Iniciando processo PM2')) {
+      stage = 'pm2-start';
+    } else if (line.includes('Deploy concluído com sucesso') || line.includes('Rollback concluído com sucesso')) {
+      stage = 'done';
+      percent = 100;
+    }
+
+    const pctMatch = line.match(/(\d+)%/);
+    if (pctMatch) {
+      percent = Number(pctMatch[1]);
+      stage = 'uploading';
+    }
+
+    if (stage) {
+      this.post({
+        type: 'deployProgress',
+        stage,
+        text,
+        percent,
+      });
+    }
+  }
+
   async refresh() {
     const rootPath = this.getRoot();
     const version = ++this.refreshVersion;
@@ -208,7 +254,20 @@ class JwPanelProvider {
       const changes = parseStatus(output)
         .filter((change) => !isIgnoredPath(rootPath, change.path))
         .map((change) => ({ ...change, oldHash: snapshot[change.path] || null }));
-      this.post({ type: 'state', initialized: true, project: path.basename(rootPath), changes });
+      const projState = readProjectState(rootPath);
+      if (!this.activeServer && projState.servers && projState.servers.length > 0) {
+        this.activeServer = projState.servers[0];
+      }
+      this.post({
+        type: 'state',
+        initialized: true,
+        project: path.basename(rootPath),
+        changes,
+        servers: projState.servers || [],
+        activeServer: this.activeServer,
+        pendingByServer: projState.pendingByServer || {},
+        pendingCommits: projState.pendingCommits || 0,
+      });
       return changes;
     } catch (error) {
       if (version === this.refreshVersion) this.post({ type: 'error', message: error.message, changes: [] });
@@ -274,9 +333,19 @@ class JwPanelProvider {
   async handleMessage(message) {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'ready' || message.type === 'refresh') return this.refresh();
+    if (message.type === 'selectServer') {
+      this.activeServer = message.server;
+      this.vscode.commands.executeCommand('jw.serverChanged', message.server);
+      return;
+    }
     if (message.type === 'message') { this.messageValue = String(message.value || ''); return; }
     if (message.type === 'commit') {
       this.messageValue = String(message.value || '');
+      if (this.messageValue && !this.commitHistory.includes(this.messageValue)) {
+        this.commitHistory.unshift(this.messageValue);
+        if (this.commitHistory.length > 20) this.commitHistory.pop();
+        this.post({ type: 'history', history: this.commitHistory });
+      }
       return this.vscode.commands.executeCommand('jw.panel.commit', message.mode || 'commit');
     }
     if (message.type === 'open') return this.openChange(message.change);
@@ -284,7 +353,7 @@ class JwPanelProvider {
     if (message.type === 'ignoreFolder') return this.ignore(message.path, true);
     if (message.type === 'openIgnore') return this.openIgnore();
     if (message.type === 'copyPath') return this.vscode.env.clipboard.writeText(String(message.path || ''));
-    if (message.type === 'command' && ['jw.deploy', 'jw.deployPreview', 'jw.history', 'jw.openTerminal'].includes(message.command)) {
+    if (message.type === 'command' && ['jw.deploy', 'jw.deployPreview', 'jw.history', 'jw.openTerminal', 'jw.rollback'].includes(message.command)) {
       return this.vscode.commands.executeCommand(message.command);
     }
   }
@@ -588,11 +657,148 @@ body {
 .error { color: var(--vscode-errorForeground); }
 .context { position: fixed; top: 0; left: 0; }
 .busy { opacity: .55; pointer-events: none; }
+
+/* Environment bar */
+.env-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--vscode-sideBar-border, rgba(255,255,255,0.08));
+  overflow-x: auto;
+}
+.env-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--vscode-descriptionForeground);
+  flex-shrink: 0;
+}
+.env-pills {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.env-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  cursor: pointer;
+  background: var(--vscode-badge-background, #3a3d41);
+  color: var(--vscode-badge-foreground, #fff);
+  border: 1px solid transparent;
+}
+.env-pill:hover { opacity: 0.85; }
+.env-pill.active {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  border-color: var(--vscode-focusBorder);
+  font-weight: 600;
+}
+.env-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 9px;
+  background: rgba(0,0,0,0.3);
+}
+
+/* Composer chips */
+.composer-chips {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.chip {
+  border: 1px solid var(--vscode-button-secondaryBorder, transparent);
+  background: var(--vscode-button-secondaryBackground, rgba(255,255,255,0.06));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.chip:hover {
+  background: var(--vscode-button-secondaryHoverBackground, rgba(255,255,255,0.12));
+}
+
+/* Inline deploy progress */
+.deploy-progress {
+  margin: 8px 0;
+  padding: 8px;
+  background: var(--vscode-editor-inactiveSelectionBackground, rgba(255,255,255,0.04));
+  border: 1px solid var(--vscode-widget-border, rgba(255,255,255,0.1));
+  border-radius: 4px;
+}
+.progress-bar-wrap {
+  height: 4px;
+  background: var(--vscode-progressBar-background, rgba(255,255,255,0.1));
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.progress-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--vscode-progressBar-background, #007acc);
+  transition: width 0.3s ease;
+}
+.progress-text {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stepper {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  font-size: 11px;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--vscode-disabledForeground, #888);
+}
+.step.active {
+  color: var(--vscode-focusBorder, #007acc);
+  font-weight: 600;
+}
+.step.done {
+  color: var(--vscode-gitDecoration-untrackedResourceForeground, #73c991);
+}
+.step-icon {
+  font-size: 10px;
+  width: 14px;
+  text-align: center;
+}
 </style>
 </head>
 <body>
 <div id="app">
+  <div id="envBar" class="env-bar" style="display: none;">
+    <span class="env-label">Ambiente:</span>
+    <div id="envPills" class="env-pills"></div>
+  </div>
+
   <div class="composer">
+    <div class="composer-chips">
+      <button type="button" class="chip" data-prefix="feat: ">feat</button>
+      <button type="button" class="chip" data-prefix="fix: ">fix</button>
+      <button type="button" class="chip" data-prefix="refactor: ">refactor</button>
+      <button type="button" class="chip" data-prefix="chore: ">chore</button>
+      <button type="button" class="chip" data-prefix="deploy: ">deploy</button>
+    </div>
     <div class="message-box-wrap">
       <textarea id="message" class="message" rows="1" placeholder="Mensagem (Ctrl+Enter para fazer commit JW)"></textarea>
     </div>
@@ -604,10 +810,29 @@ body {
         <div class="menu-item" data-mode="commitDeploy"><span>☁</span> Commit &amp; Deploy JW</div>
         <div class="menu-item" data-command="jw.deployPreview"><span>◉</span> Simular deploy</div>
         <div class="menu-item" data-command="jw.deploy"><span>↑</span> Executar deploy</div>
+        <div class="menu-item" data-command="jw.rollback"><span>⎌</span> Rollback (Reverter último)</div>
       </div>
     </div>
+
+    <div id="deployProgress" class="deploy-progress" style="display: none;">
+      <div class="progress-bar-wrap">
+        <div id="progressBar" class="progress-bar-fill"></div>
+      </div>
+      <div id="progressText" class="progress-text">Iniciando...</div>
+      <div id="stepper" class="stepper">
+        <div class="step" data-step="pre-deploy"><span class="step-icon">○</span> Build Local (Pré-deploy)</div>
+        <div class="step" data-step="connecting"><span class="step-icon">○</span> Conexão Remota</div>
+        <div class="step" data-step="pm2-stop"><span class="step-icon">○</span> Parar PM2</div>
+        <div class="step" data-step="backup"><span class="step-icon">○</span> Backup de Segurança</div>
+        <div class="step" data-step="uploading"><span class="step-icon">○</span> Envio de Arquivos</div>
+        <div class="step" data-step="post-deploy"><span class="step-icon">○</span> Comandos Pós-deploy</div>
+        <div class="step" data-step="pm2-start"><span class="step-icon">○</span> Iniciar PM2</div>
+      </div>
+    </div>
+
     <div class="toolbar-quick">
       <button class="tool" data-command="jw.deploy"><span>☁</span> Deploy</button>
+      <button class="tool" data-command="jw.rollback" title="Reverter último deploy no servidor ativo"><span>⎌</span> Rollback</button>
       <button class="tool" id="refresh"><span>↻</span> Atualizar</button>
       <button class="tool" data-command="jw.openTerminal"><span>⌘</span> Terminal</button>
     </div>
@@ -635,27 +860,70 @@ body {
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const app = document.getElementById('app');
+const envBar = document.getElementById('envBar');
+const envPills = document.getElementById('envPills');
 const input = document.getElementById('message');
 const changes = document.getElementById('changes');
 const count = document.getElementById('count');
 const actions = document.getElementById('actions');
 const context = document.getElementById('context');
+const deployProgress = document.getElementById('deployProgress');
+const progressBar = document.getElementById('progressBar');
+const progressText = document.getElementById('progressText');
+const stepper = document.getElementById('stepper');
 const btnToggleView = document.getElementById('btnToggleView');
 const btnCollapseAll = document.getElementById('btnCollapseAll');
 const btnRefreshSection = document.getElementById('btnRefreshSection');
 
-let state = { changes: [] };
+let state = { changes: [], servers: [], activeServer: null };
 let viewMode = 'tree';
+let commitHistory = [];
+let historyIndex = -1;
 const collapsedDirs = new Set();
 
 const send = (m) => vscode.postMessage(m);
 
-input.addEventListener('input', () => send({ type: 'message', value: input.value }));
+function autoGrow() {
+  input.style.height = 'auto';
+  input.style.height = Math.min(120, Math.max(32, input.scrollHeight)) + 'px';
+}
+
+input.addEventListener('input', () => {
+  autoGrow();
+  send({ type: 'message', value: input.value });
+});
+
 input.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key === 'Enter') {
     e.preventDefault();
     commit('commit');
+  } else if (e.key === 'ArrowUp' && (input.selectionStart === 0 || !input.value)) {
+    if (commitHistory.length > 0 && historyIndex < commitHistory.length - 1) {
+      historyIndex += 1;
+      input.value = commitHistory[historyIndex];
+      autoGrow();
+      send({ type: 'message', value: input.value });
+      e.preventDefault();
+    }
+  } else if (e.key === 'ArrowDown' && historyIndex >= 0) {
+    historyIndex -= 1;
+    input.value = historyIndex >= 0 ? commitHistory[historyIndex] : '';
+    autoGrow();
+    send({ type: 'message', value: input.value });
+    e.preventDefault();
   }
+});
+
+document.querySelectorAll('.chip').forEach((chip) => {
+  chip.onclick = () => {
+    const prefix = chip.dataset.prefix;
+    if (!input.value.startsWith(prefix)) {
+      input.value = prefix + input.value.replace(/^(feat|fix|refactor|chore|deploy):?\s*/i, '');
+    }
+    input.focus();
+    autoGrow();
+    send({ type: 'message', value: input.value });
+  };
 });
 
 function commit(mode) {
@@ -1031,18 +1299,96 @@ function render() {
   changes.appendChild(container);
 }
 
+function renderEnvPills() {
+  if (!state.servers || state.servers.length <= 1) {
+    envBar.style.display = 'none';
+    return;
+  }
+  envBar.style.display = 'flex';
+  envPills.innerHTML = '';
+  for (const s of state.servers) {
+    const pill = document.createElement('div');
+    const isActive = s === state.activeServer;
+    pill.className = 'env-pill ' + (isActive ? 'active' : '');
+    const count = (state.pendingByServer && state.pendingByServer[s] !== undefined) ? state.pendingByServer[s] : 0;
+    pill.innerHTML = '<span>' + s + '</span><span class="env-badge">' + count + '</span>';
+    pill.onclick = () => {
+      send({ type: 'selectServer', server: s });
+      state.activeServer = s;
+      renderEnvPills();
+    };
+    envPills.appendChild(pill);
+  }
+}
+
+const STEP_ORDER = ['pre-deploy', 'connecting', 'pm2-stop', 'backup', 'uploading', 'post-deploy', 'pm2-start'];
+
+function updateStepper(activeStage, text, percent) {
+  deployProgress.style.display = 'block';
+  if (text) progressText.textContent = text;
+  if (percent !== null && percent !== undefined) {
+    progressBar.style.width = Math.min(100, Math.max(0, percent)) + '%';
+  }
+
+  const activeIdx = STEP_ORDER.indexOf(activeStage);
+  const steps = stepper.querySelectorAll('.step');
+  steps.forEach((st) => {
+    const sName = st.dataset.step;
+    const sIdx = STEP_ORDER.indexOf(sName);
+    const icon = st.querySelector('.step-icon');
+    st.classList.remove('active', 'done');
+    if (activeStage === 'done' || (activeIdx >= 0 && sIdx < activeIdx)) {
+      st.classList.add('done');
+      if (icon) icon.textContent = '✓';
+    } else if (sIdx === activeIdx) {
+      st.classList.add('active');
+      if (icon) icon.textContent = '●';
+    } else {
+      if (icon) icon.textContent = '○';
+    }
+  });
+}
+
 window.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'state') {
     state = m;
+    renderEnvPills();
     render();
   }
   if (m.type === 'error') {
-    state = { initialized: true, changes: m.changes || [], error: m.message };
+    state = { initialized: true, changes: m.changes || [], error: m.message, servers: state.servers, activeServer: state.activeServer };
     render();
   }
   if (m.type === 'busy') app.classList.toggle('busy', m.value);
-  if (m.type === 'clearMessage') input.value = '';
+  if (m.type === 'clearMessage') {
+    input.value = '';
+    autoGrow();
+  }
+  if (m.type === 'deployStarted') {
+    deployProgress.style.display = 'block';
+    progressBar.style.width = '5%';
+    updateStepper('connecting', m.title || 'Iniciando operação...', 5);
+    app.classList.add('busy');
+  }
+  if (m.type === 'deployProgress') {
+    updateStepper(m.stage, m.text, m.percent);
+  }
+  if (m.type === 'deployFinished') {
+    app.classList.remove('busy');
+    if (m.success) {
+      updateStepper('done', 'Operação concluída com sucesso!', 100);
+      setTimeout(() => {
+        deployProgress.style.display = 'none';
+      }, 4000);
+    } else {
+      progressText.textContent = 'Falha: ' + (m.error || 'Erro na operação');
+      progressBar.style.background = 'var(--vscode-errorForeground, #f48771)';
+    }
+  }
+  if (m.type === 'history') {
+    commitHistory = m.history || [];
+  }
 });
 
 send({ type: 'ready' });

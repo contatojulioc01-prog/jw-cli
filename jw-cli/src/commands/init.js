@@ -127,6 +127,13 @@ function buildQuestions(server = { protocol: 'ssh' }) {
       default: 'publish', validate: validDeployFolder, filter: (value) => String(value).trim(),
     },
     ...buildPostDeployQuestions(server.protocol),
+    {
+      type: 'input',
+      name: 'preDeployCommand',
+      message: 'Comando local para executar antes do deploy (opcional, ex: npm run build):',
+      default: '',
+      filter: (value) => String(value || '').trim(),
+    },
   ];
 }
 
@@ -165,6 +172,9 @@ function buildConfig(answers, selectedServers, remotePaths = {}) {
     manifestFile: answers.manifestFile,
     identity: { name: answers.identityName || os.userInfo().username },
   };
+  if (answers.preDeployCommand && String(answers.preDeployCommand).trim()) {
+    config.preDeployCommands = [String(answers.preDeployCommand).trim()];
+  }
   if (serverList.length > 0) config.servers = serverList.map((server) => server.name);
   if (serverList.length > 0) {
     config.remoteByServer = Object.fromEntries(serverList.map((server) => [

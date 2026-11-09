@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 const { Command } = require('commander');
-const chalk = require('chalk');
+const chalkModule = require('chalk');
+const chalk = chalkModule.default || chalkModule;
 const packageJson = require('../package.json');
 const {
   prodCommand,
@@ -15,6 +16,10 @@ const commands = [
   require('../src/commands/init'),
   require('../src/commands/commit'),
   require('../src/commands/push'),
+  require('../src/commands/rollback'),
+  require('../src/commands/pm2'),
+  require('../src/commands/manifest'),
+  require('../src/commands/unlock'),
   prodCommand,
   devCommand,
   hmlCommand,

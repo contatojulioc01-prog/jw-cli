@@ -8,7 +8,7 @@ function parseDuration(value) {
 }
 
 function parseBackupDate(fileName) {
-  const match = /^backup_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.(zip|tar\.gz)$/.exec(fileName);
+  const match = /^backup_(?:safety_)?(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.(zip|tar\.gz)$/.exec(fileName);
   if (!match) return null;
   const [, year, month, day, hour, minute, second] = match;
   const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
@@ -17,9 +17,9 @@ function parseBackupDate(fileName) {
   return date;
 }
 
-async function pruneBackups(remoteClient, config, olderThan, options = {}) {
+async function pruneBackups(remoteClient, config, olderThan = '7d', options = {}) {
   const age = parseDuration(olderThan);
-  const nowValue = options.now ? options.now() : new Date();
+  const nowValue = typeof options.now === 'function' ? options.now() : (options.now || new Date());
   const now = nowValue instanceof Date ? nowValue : new Date(nowValue);
   const cutoff = new Date(now.getTime() - age);
   const backupDirectory = joinRemote(config.remote.remotePath, config.backup.folder);
@@ -27,15 +27,30 @@ async function pruneBackups(remoteClient, config, olderThan, options = {}) {
   try {
     entries = await remoteClient.list(backupDirectory);
   } catch (error) {
-    if (error.code === 2 || error.code === 550 || error.code === 'ENOENT' || error.code === '550') return { candidates: [], deleted: [], cutoff };
+    if (error.code === 2 || error.code === 550 || error.code === 'ENOENT' || error.code === '550') {
+      return { candidates: [], deleted: [], cutoff, totalFound: 0, kept: 0 };
+    }
     throw error;
   }
-  const candidates = entries
+
+  // Identifica todos os backups válidos ordenados do mais antigo para o mais recente
+  const validBackups = entries
     .filter((entry) => entry.type !== 'directory')
     .map((entry) => ({ entry, date: parseBackupDate(entry.name) }))
-    .filter(({ date }) => date && date < cutoff)
-    .sort((left, right) => left.date - right.date)
+    .filter(({ date }) => date !== null)
+    .sort((left, right) => left.date - right.date);
+
+  // Regra mandatória: sempre manter pelo menos 1 backup na pasta (o mais recente).
+  // Caso haja apenas 1 backup e ele tenha mais de 7 dias, NÃO é excluído;
+  // só poderá ser excluído após a geração de um novo backup.
+  const minKeep = options.keepAtLeast !== undefined ? Math.max(0, options.keepAtLeast) : 1;
+  const eligibleCount = Math.max(0, validBackups.length - minKeep);
+  const eligible = validBackups.slice(0, eligibleCount);
+
+  const candidates = eligible
+    .filter(({ date }) => date < cutoff)
     .map(({ entry }) => joinRemote(backupDirectory, entry.name));
+
   const deleted = [];
   if (!options.dryRun) {
     for (const remotePath of candidates) {
@@ -43,7 +58,14 @@ async function pruneBackups(remoteClient, config, olderThan, options = {}) {
       deleted.push(remotePath);
     }
   }
-  return { candidates, deleted, cutoff };
+
+  return {
+    candidates,
+    deleted,
+    cutoff,
+    totalFound: validBackups.length,
+    kept: validBackups.length - deleted.length,
+  };
 }
 
 module.exports = { parseBackupDate, parseDuration, pruneBackups };

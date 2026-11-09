@@ -22,6 +22,17 @@ function pendingCommitCount(state) {
   return state.commits.filter((commit) => !commit.pushedAt && !commit.pushed).length;
 }
 
+function pendingCommitCountForServer(state, serverName) {
+  if (!state || !Array.isArray(state.commits)) return 0;
+  if (!serverName) return pendingCommitCount(state);
+  return state.commits.filter((commit) => {
+    if (Array.isArray(commit.pushedTo)) {
+      return !commit.pushedTo.some((name) => name.toLowerCase() === String(serverName).toLowerCase());
+    }
+    return !commit.pushed;
+  }).length;
+}
+
 function describePm2(pm2) {
   if (!pm2) return 'Não configurado';
   if (pm2.process !== undefined) return `Processo ${pm2.process}`;
@@ -78,6 +89,10 @@ function readProjectState(rootPath, env = process.env) {
   const pm2Entries = config.pm2ByServer
     ? serverNames.map((name) => `${name}: ${describePm2(config.pm2ByServer[name])}`)
     : [describePm2(config.pm2)];
+  const pendingByServer = {};
+  for (const name of serverNames) {
+    pendingByServer[name] = pendingCommitCountForServer(state, name);
+  }
   return {
     hasWorkspace: true,
     initialized: true,
@@ -89,6 +104,7 @@ function readProjectState(rootPath, env = process.env) {
     pm2: pm2Entries.join(' · '),
     backup: describeBackup(config.backup),
     pendingCommits: pendingCommitCount(state),
+    pendingByServer,
     globalServers: globalServers.length,
   };
 }
@@ -98,5 +114,6 @@ module.exports = {
   describePm2,
   globalConfigPath,
   pendingCommitCount,
+  pendingCommitCountForServer,
   readProjectState,
 };

@@ -116,6 +116,12 @@ class JwRunner {
         const text = cleanAnsi(chunk);
         combined += text;
         this.output.append(text);
+        if (typeof options.onChunk === 'function') options.onChunk(text);
+        if (typeof options.onLine === 'function') {
+          for (const line of text.split(/\r?\n/)) {
+            if (line.trim()) options.onLine(line.trim());
+          }
+        }
       };
       child.stdout.on('data', append);
       child.stderr.on('data', append);
