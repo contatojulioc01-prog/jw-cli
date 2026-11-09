@@ -410,8 +410,16 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.commit.deploy-mode {
+  background: var(--vscode-statusBarItem-prominentBackground, #0e639c);
+  color: #ffffff;
 }
 .commit:hover, .chevron:hover { background: var(--vscode-button-hoverBackground); }
+.commit.deploy-mode:hover {
+  background: var(--vscode-statusBarItem-prominentHoverBackground, #1177bb);
+}
 .chevron {
   width: 28px;
   border: 0;
@@ -879,6 +887,7 @@ let state = { changes: [], servers: [], activeServer: null };
 let viewMode = 'tree';
 let commitHistory = [];
 let historyIndex = -1;
+let mainButtonMode = 'commit';
 const collapsedDirs = new Set();
 
 const send = (m) => vscode.postMessage(m);
@@ -927,10 +936,44 @@ document.querySelectorAll('.chip').forEach((chip) => {
 });
 
 function commit(mode) {
-  send({ type: 'commit', mode, value: input.value });
+  if (mainButtonMode === 'deploy') {
+    send({ type: 'command', command: 'jw.deploy' });
+    return;
+  }
+  send({ type: 'commit', mode: mode || 'commit', value: input.value });
 }
 
-document.getElementById('commit').onclick = () => commit('commit');
+function updateMainActionButton() {
+  const commitBtn = document.getElementById('commit');
+  const activeSrv = state.activeServer || (state.servers && state.servers[0]);
+  const serverPending = (state.pendingByServer && activeSrv && state.pendingByServer[activeSrv] !== undefined)
+    ? state.pendingByServer[activeSrv]
+    : (state.pendingCommits || 0);
+
+  const hasUncommittedChanges = state.changes && state.changes.length > 0;
+
+  // Se não houver alterações locais a commitar e existirem commits pendentes de deploy no servidor ativo,
+  // ou se um commit acabou de ser gravado, exibe botão "Deploy"
+  if (!hasUncommittedChanges && serverPending > 0) {
+    mainButtonMode = 'deploy';
+    commitBtn.innerHTML = '<span>☁</span> Deploy (' + serverPending + ')';
+    commitBtn.classList.add('deploy-mode');
+    commitBtn.title = 'Executar deploy (jw push) para ' + (activeSrv || 'servidor');
+  } else {
+    mainButtonMode = 'commit';
+    commitBtn.innerHTML = '<span>✓</span> Confirmação';
+    commitBtn.classList.remove('deploy-mode');
+    commitBtn.title = 'Criar commit JW (jw commit)';
+  }
+}
+
+document.getElementById('commit').onclick = () => {
+  if (mainButtonMode === 'deploy') {
+    send({ type: 'command', command: 'jw.deploy' });
+  } else {
+    commit('commit');
+  }
+};
 document.getElementById('chevron').onclick = (e) => {
   e.stopPropagation();
   actions.classList.toggle('open');
@@ -1263,6 +1306,7 @@ function renderList(changesList, container) {
 function render() {
   count.textContent = state.changes.length;
   changes.textContent = '';
+  updateMainActionButton();
 
   if (!state.initialized) {
     const el = document.createElement('div');
@@ -1316,6 +1360,7 @@ function renderEnvPills() {
       send({ type: 'selectServer', server: s });
       state.activeServer = s;
       renderEnvPills();
+      updateMainActionButton();
     };
     envPills.appendChild(pill);
   }
