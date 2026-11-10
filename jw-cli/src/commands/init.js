@@ -230,19 +230,98 @@ function pm2Choices(processes, includeAdd = true) {
 
 async function findPm2StartSuggestion(cwd, config) {
   const deployPaths = parseDeployPaths(config.deployPath || ['.']);
-  const candidates = ['ecosystem.config.js', 'ecosystem.config.cjs'];
+  const rootCandidates = [
+    'ecosystem.config.js',
+    'ecosystem.config.cjs',
+    'dist/server.js',
+    'dist/index.js',
+    'dist/main.js',
+    'dist/app.js',
+    'build/server.js',
+    'build/index.js',
+    'build/app.js',
+    'index.js',
+    'server.js',
+    'app.js',
+    'main.js',
+  ];
+
   for (const deployPath of deployPaths) {
-    for (const candidate of candidates) {
+    for (const candidate of rootCandidates) {
       const segments = deployPath === '.' ? [] : deployPath.split('/');
       const localPath = path.join(cwd, ...segments, candidate);
       try {
         const stats = await fs.stat(localPath);
-        if (stats.isFile()) return candidate;
+        if (stats.isFile()) return candidate.replace(/\\/g, '/');
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
     }
   }
+
+  // Tentar identificar ponto de entrada a partir do package.json se existir
+  for (const deployPath of deployPaths) {
+    const segments = deployPath === '.' ? [] : deployPath.split('/');
+    const packageJsonPath = path.join(cwd, ...segments, 'package.json');
+    try {
+      const rawPkg = await fs.readFile(packageJsonPath, 'utf8');
+      const pkg = JSON.parse(rawPkg);
+      if (pkg.main && typeof pkg.main === 'string') {
+        const mainFile = pkg.main.replace(/^\.\//, '');
+        try {
+          const stats = await fs.stat(path.join(cwd, ...segments, mainFile));
+          if (stats.isFile()) return mainFile.replace(/\\/g, '/');
+        } catch {}
+      }
+    } catch {}
+  }
+
+  // Varredura recursiva em subpastas comuns (dist, build, out, src, api, bin) até 3 níveis de profundidade
+  const targetNames = new Set(['server.js', 'index.js', 'app.js', 'main.js']);
+  const ignoredScanDirs = new Set(['node_modules', '.git', '.jwdata', '.vscode', '.idea']);
+
+  async function scanForEntryFile(dirPath, relativeDir = '', depth = 0) {
+    if (depth > 3) return null;
+    let entries;
+    try {
+      entries = await fs.readdir(dirPath, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+
+    // Primeiro checa se há arquivos alvo no diretório corrente
+    for (const entry of entries) {
+      if (entry.isFile() && targetNames.has(entry.name)) {
+        return path.posix.join(relativeDir.replace(/\\/g, '/'), entry.name);
+      }
+    }
+
+    // Prioriza subpastas típicas de compilação como dist e build
+    const dirs = entries.filter((e) => e.isDirectory() && !ignoredScanDirs.has(e.name));
+    dirs.sort((a, b) => {
+      const p1 = ['dist', 'build', 'out', 'bin'].includes(a.name) ? -1 : 1;
+      const p2 = ['dist', 'build', 'out', 'bin'].includes(b.name) ? -1 : 1;
+      return p1 - p2;
+    });
+
+    for (const subDir of dirs) {
+      const found = await scanForEntryFile(
+        path.join(dirPath, subDir.name),
+        relativeDir ? `${relativeDir}/${subDir.name}` : subDir.name,
+        depth + 1
+      );
+      if (found) return found;
+    }
+    return null;
+  }
+
+  for (const deployPath of deployPaths) {
+    const segments = deployPath === '.' ? [] : deployPath.split('/');
+    const rootDir = path.join(cwd, ...segments);
+    const found = await scanForEntryFile(rootDir, '', 0);
+    if (found) return found;
+  }
+
   if (config.remote && config.remote.os === 'linux') {
     const applications = [];
     for (const deployPath of deployPaths) {

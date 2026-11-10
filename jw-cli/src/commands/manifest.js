@@ -61,8 +61,21 @@ async function runManifest(options = {}) {
 
 const manifestCommand = new Command('manifest')
   .description('Inspeciona o histórico e auditoria do deploy-manifest.json no servidor remoto')
-  .option('--server <name>', 'servidor alvo')
-  .option('--limit <number>', 'quantidade máxima de registros', '20')
+  .option('--server <name>', 'nome do servidor configurado para auditoria')
+  .option('--limit <number>', 'quantidade máxima de registros a exibir (padrão: 20)', '20')
+  .addHelpText('after', `
+Informações Exibidas:
+  - Data e hora UTC/ISO da publicação
+  - Autor responsável (usuário e máquina de origem)
+  - Mensagens dos commits consolidados
+  - Quantidade de arquivos transferidos e excluídos
+  - Arquivo de backup (.tar.gz) correspondente
+  - Indicação se o deploy foi decorrente de um rollback
+
+Exemplos:
+  $ jw manifest --server producao
+  $ jw manifest --server hml --limit 50
+`)
   .action((cmdOptions) =>
     runManifest({
       serverName: cmdOptions.server,

@@ -353,7 +353,7 @@ class JwPanelProvider {
     if (message.type === 'ignoreFolder') return this.ignore(message.path, true);
     if (message.type === 'openIgnore') return this.openIgnore();
     if (message.type === 'copyPath') return this.vscode.env.clipboard.writeText(String(message.path || ''));
-    if (message.type === 'command' && ['jw.deploy', 'jw.deployPreview', 'jw.history', 'jw.openTerminal', 'jw.rollback'].includes(message.command)) {
+    if (message.type === 'command' && ['jw.deploy', 'jw.deployPreview', 'jw.history', 'jw.openTerminal', 'jw.rollback', 'jw.ports', 'jw.openFirewallPort'].includes(message.command)) {
       return this.vscode.commands.executeCommand(message.command);
     }
   }
@@ -815,10 +815,13 @@ body {
       <button id="chevron" class="chevron" title="Mais opções">⌄</button>
       <div id="actions" class="menu">
         <div class="menu-item" data-mode="commit"><span>✓</span> Commit JW</div>
+        <div class="menu-item" data-mode="recommit"><span>↺</span> Recommit completo (-r)</div>
         <div class="menu-item" data-mode="commitDeploy"><span>☁</span> Commit &amp; Deploy JW</div>
         <div class="menu-item" data-command="jw.deployPreview"><span>◉</span> Simular deploy</div>
         <div class="menu-item" data-command="jw.deploy"><span>↑</span> Executar deploy</div>
         <div class="menu-item" data-command="jw.rollback"><span>⎌</span> Rollback (Reverter último)</div>
+        <div class="menu-item" data-command="jw.ports"><span>⌗</span> Portas disponíveis</div>
+        <div class="menu-item" data-command="jw.openFirewallPort"><span>🛡</span> Abrir porta firewall</div>
       </div>
     </div>
 

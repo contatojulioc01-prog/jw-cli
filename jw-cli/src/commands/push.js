@@ -555,10 +555,27 @@ async function runPush(options = {}) {
 
 const command = new Command('push')
   .alias('deploy')
-  .description('Envia as alterações ao servidor remoto')
-  .option('--dry-run', 'simula o deploy sem conectar ou alterar arquivos remotos')
-  .option('--server <name>', 'servidor selecionado no jw init')
-  .option('--force-lock', 'ignora e substitui bloqueio de deploy concorrente ativo')
+  .description('Envia as alterações e commits pendentes ao servidor remoto com backup e reinício do PM2')
+  .option('--server <name>', 'nome ou apelido do servidor de destino configurado')
+  .option('--dry-run', 'simula o envio sem conectar nem alterar arquivos remotos')
+  .option('--force-lock', 'ignora e substitui bloqueio de deploy concorrente ativo no servidor')
+  .addHelpText('after', `
+Etapas do Deploy:
+  1. Execução de preDeployCommands locais (se configurado no .jw)
+  2. Aquisição de trava de deploy exclusiva (.jwdeploy.lock)
+  3. Criação de backup de segurança remoto (.tar.gz) com retenção automática de 7 dias
+  4. Envio delta dos arquivos modificados/adicionados e exclusão de órfãos
+  5. Execução de comandos pós-deploy remotos via SSH
+  6. Reinicialização do processo PM2 configurado
+  7. Validação automática de integridade pós-deploy (Health Check)
+  8. Atualização do histórico remoto (deploy-manifest.json) e liberação da trava
+
+Exemplos:
+  $ jw push
+  $ jw push --server producao
+  $ jw push --server dev --dry-run
+  $ jw push --server producao --force-lock
+`)
   .action((commandOptions) => runPush({
     dryRun: commandOptions.dryRun,
     serverName: commandOptions.server,

@@ -99,8 +99,15 @@ function activate(context) {
     }
   }
 
-  async function createCommit(message) {
-    const result = await execute(['commit', '-m', message.trim()], 'Criando commit...', 'Commit criado.');
+  async function createCommit(message, extraArgs = []) {
+    const args = ['commit'];
+    if (message && message.trim()) {
+      args.push('-m', message.trim());
+    }
+    if (Array.isArray(extraArgs)) {
+      args.push(...extraArgs);
+    }
+    const result = await execute(args, 'Criando commit...', 'Commit criado.');
     if (result !== null) panel.clearMessage();
     return result;
   }
@@ -139,27 +146,29 @@ function activate(context) {
     'jw.scm.openChange': (change) => panel.openChange(change),
     'jw.scm.commit': async () => {
       const message = panel.message();
-      if (!message) {
-        vscode.window.showWarningMessage('Digite a mensagem no campo do JW Deploy antes de criar o commit JW.');
-        return;
-      }
       await createCommit(message);
     },
     'jw.scm.commitAndPush': async () => {
       const message = panel.message();
-      if (!message) {
-        vscode.window.showWarningMessage('Digite a mensagem no campo do JW Deploy antes de criar o commit e fazer o deploy.');
-        return;
-      }
       const commitResult = await createCommit(message);
       if (commitResult !== null) {
         await vscode.commands.executeCommand('jw.deploy');
       }
     },
+    'jw.scm.recommit': async () => {
+      const message = panel.message();
+      await createCommit(message, ['-r']);
+    },
     'jw.scm.push': () => vscode.commands.executeCommand('jw.deploy'),
-    'jw.panel.commit': (mode) => mode === 'commitDeploy'
-      ? vscode.commands.executeCommand('jw.scm.commitAndPush')
-      : vscode.commands.executeCommand('jw.scm.commit'),
+    'jw.panel.commit': (mode) => {
+      if (mode === 'commitDeploy') {
+        return vscode.commands.executeCommand('jw.scm.commitAndPush');
+      }
+      if (mode === 'recommit') {
+        return vscode.commands.executeCommand('jw.scm.recommit');
+      }
+      return vscode.commands.executeCommand('jw.scm.commit');
+    },
     'jw.ignoreFile': (item) => panel.ignore(item && item.path || item, false),
     'jw.ignoreFolder': (item) => panel.ignore(item && item.path || item, true),
     'jw.openIgnore': () => panel.openIgnore(),
@@ -239,6 +248,28 @@ function activate(context) {
       if (confirmation === 'Restaurar') {
         await execute(['restore', backup.trim()], 'Restaurando backup...', 'Backup restaurado.');
       }
+    },
+    'jw.ports': async () => {
+      const server = await chooseDeployServer();
+      const serverArgs = server ? ['--server', server] : [];
+      await execute(['port', ...serverArgs], `Consultando portas no servidor ${server || 'padrão'}...`);
+    },
+    'jw.openFirewallPort': async () => {
+      const server = await chooseDeployServer();
+      const portInput = await vscode.window.showInputBox({
+        title: 'Abrir porta no firewall',
+        prompt: `Informe o número da porta TCP para liberar no firewall de ${server || 'servidor'}`,
+        placeHolder: 'Ex.: 5000',
+        ignoreFocusOut: true,
+        validateInput: (value) => {
+          const num = parseInt(value.trim(), 10);
+          return (Number.isInteger(num) && num >= 1 && num <= 65535) ? null : 'A porta deve ser um número entre 1 e 65535.';
+        },
+      });
+      if (portInput === undefined) return;
+      const port = portInput.trim();
+      const serverArgs = server ? ['--server', server] : [];
+      await execute(['port', ...serverArgs, '--open', port], `Liberando porta ${port} no firewall...`, `Porta ${port} liberada com sucesso.`);
     },
     'jw.prune': async () => {
       const duration = await vscode.window.showInputBox({

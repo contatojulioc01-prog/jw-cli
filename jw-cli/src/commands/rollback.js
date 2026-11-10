@@ -58,9 +58,22 @@ async function runRollback(options = {}) {
 }
 
 const command = new Command('rollback')
-  .description('Reverte o último deploy no servidor alvo de forma rápida e segura')
-  .option('-s, --server <nome>', 'nome do servidor para rollback')
-  .option('--dry-run', 'simula a reversão sem alterar arquivos ou serviços')
+  .description('Reverte o último deploy no servidor alvo de forma rápida e segura restaurando o backup imediatamente anterior')
+  .option('-s, --server <nome>', 'nome do servidor configurado para executar a reversão')
+  .option('--dry-run', 'simula a reversão sem alterar arquivos, backups ou processos remotos')
+  .addHelpText('after', `
+Como Funciona o Rollback:
+  1. Identifica o último backup de segurança (.tar.gz) gerado antes da última publicação no servidor.
+  2. Cria preventivamente um novo backup de segurança do estado atual antes da reversão.
+  3. Descompacta e restaura os arquivos da versão anterior no deployPath remoto.
+  4. Reinicia o processo PM2 associado para restabelecer a estabilidade do serviço.
+  5. Atualiza o deploy-manifest.json e o estado local (.jwdata/state.json).
+
+Exemplos:
+  $ jw rollback
+  $ jw rollback --server producao
+  $ jw rollback --server hml --dry-run
+`)
   .action((commandOptions) => runRollback({
     server: commandOptions.server,
     dryRun: commandOptions.dryRun,

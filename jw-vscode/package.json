@@ -139,6 +139,18 @@
         "icon": "$(history)"
       },
       {
+        "command": "jw.ports",
+        "title": "Verificar portas disponíveis no servidor",
+        "category": "JW Deploy",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "jw.openFirewallPort",
+        "title": "Abrir porta no firewall do servidor",
+        "category": "JW Deploy",
+        "icon": "$(shield)"
+      },
+      {
         "command": "jw.rollback",
         "title": "Rollback (Reverter último deploy)",
         "category": "JW Deploy",

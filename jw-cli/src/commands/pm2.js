@@ -141,20 +141,31 @@ async function runPm2Restart(options = {}) {
 }
 
 const pm2Command = new Command('pm2')
-  .description('Gerenciamento e monitoramento remoto de processos PM2');
+  .description('Gerenciamento, status e monitoramento remoto de processos PM2 via SSH')
+  .addHelpText('after', `
+Subcomandos:
+  status   Exibe tabela com ID, nome, status, CPU, memória e contagem de restarts
+  logs     Transmite as últimas linhas de log emitidas pelo processo remoto
+  restart  Reinicia o processo PM2 associado no servidor sem efetuar novo deploy
+
+Exemplos:
+  $ jw pm2 status --server producao
+  $ jw pm2 logs --server producao --lines 100
+  $ jw pm2 restart --server producao
+`);
 
 pm2Command
   .command('status')
   .description('Lista os processos PM2 e consumo de recursos no servidor')
-  .option('--server <name>', 'servidor alvo')
+  .option('--server <name>', 'nome do servidor configurado')
   .action((cmdOptions) => runPm2Status({ serverName: cmdOptions.server }));
 
 pm2Command
   .command('logs')
   .description('Exibe os logs recentes do processo PM2 no servidor')
-  .option('--server <name>', 'servidor alvo')
-  .option('--lines <number>', 'quantidade de linhas a exibir', '50')
-  .option('--process <name>', 'nome ou id específico do processo PM2')
+  .option('--server <name>', 'nome do servidor configurado')
+  .option('--lines <number>', 'quantidade de linhas a exibir (padrão: 50)', '50')
+  .option('--process <name>', 'nome ou ID do processo PM2 (opcional se já configurado no .jw)')
   .action((cmdOptions) =>
     runPm2Logs({
       serverName: cmdOptions.server,
@@ -166,8 +177,8 @@ pm2Command
 pm2Command
   .command('restart')
   .description('Reinicia um processo PM2 remoto sem realizar deploy')
-  .option('--server <name>', 'servidor alvo')
-  .option('--process <name>', 'nome ou id específico do processo PM2')
+  .option('--server <name>', 'nome do servidor configurado')
+  .option('--process <name>', 'nome ou ID do processo PM2 (opcional se já configurado no .jw)')
   .action((cmdOptions) =>
     runPm2Restart({
       serverName: cmdOptions.server,

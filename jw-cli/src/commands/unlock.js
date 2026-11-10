@@ -26,8 +26,16 @@ async function runUnlock(options = {}) {
 }
 
 const unlockCommand = new Command('unlock')
-  .description('Remove forçadamente o arquivo .jwdeploy.lock do servidor remoto')
-  .option('--server <name>', 'servidor alvo')
+  .description('Remove forçadamente o arquivo de trava concorrente (.jwdeploy.lock) no servidor remoto')
+  .option('--server <name>', 'nome do servidor para liberar o bloqueio')
+  .addHelpText('after', `
+Utilização:
+  Utilize quando um deploy anterior foi interrompido abruptamente (ex.: queda de conexão ou energia)
+  e o bloqueio não expirou automaticamente pelo lease TTL de 15 minutos.
+
+Exemplo:
+  $ jw unlock --server producao
+`)
   .action((cmdOptions) => runUnlock({ serverName: cmdOptions.server }));
 
 module.exports = unlockCommand;
