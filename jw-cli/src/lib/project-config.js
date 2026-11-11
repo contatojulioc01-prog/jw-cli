@@ -50,9 +50,28 @@ async function resolveServer(config, options = {}) {
   };
 }
 
+async function findProjectRoot(startDir = process.cwd()) {
+  let current = path.resolve(startDir);
+  while (true) {
+    try {
+      await fs.access(path.join(current, '.jw'));
+      return current;
+    } catch {
+      // continua buscando no diretório pai
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return null;
+}
+
 async function loadStoredConfig(rootPath) {
+  const targetDir = rootPath || process.cwd();
+  const projectRoot = await findProjectRoot(targetDir);
+  const dirToUse = projectRoot || targetDir;
   try {
-    return JSON.parse(await fs.readFile(path.join(rootPath, '.jw'), 'utf8'));
+    return JSON.parse(await fs.readFile(path.join(dirToUse, '.jw'), 'utf8'));
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('Projeto não inicializado. Execute `jw init` primeiro.');
     if (error instanceof SyntaxError) throw new Error('Configuração inválida no arquivo .jw.');
@@ -72,11 +91,56 @@ async function saveConfig(rootPath, config) {
   await fs.rename(temporaryPath, configPath);
 }
 
+async function resolveServerOrGlobal(options = {}) {
+  const cwd = options.cwd || process.cwd();
+  try {
+    const storedConfig = await loadStoredConfig(cwd);
+    const resolvedConfig = await resolveServer(storedConfig, options);
+    return {
+      config: resolvedConfig,
+      serverName: resolvedConfig.server || options.serverName || 'padrão',
+      hasProject: true,
+    };
+  } catch (error) {
+    // Se não for projeto inicializado, tenta resolver a partir da configuração global de servidores
+    const globalConfig = await loadServerConfig(options.serverConfig);
+    const servers = globalConfig.servers || [];
+    if (servers.length === 0) {
+      throw new Error('Nenhum servidor configurado. Execute `jw config` para cadastrar um servidor.');
+    }
+
+    let targetServer = null;
+    if (options.serverName) {
+      targetServer = findServer(globalConfig, options.serverName);
+      if (!targetServer) {
+        throw new Error(`Servidor global não encontrado: ${options.serverName}. Execute \`jw config\` para cadastrá-lo.`);
+      }
+    } else {
+      targetServer = servers[0];
+    }
+
+    const { name, ...credentials } = targetServer;
+    const minimalConfig = {
+      server: targetServer.name,
+      servers: servers.map((s) => s.name),
+      remote: { ...credentials },
+    };
+
+    return {
+      config: minimalConfig,
+      serverName: targetServer.name,
+      hasProject: false,
+    };
+  }
+}
+
 module.exports = {
   configuredServerNames,
+  findProjectRoot,
   loadConfig,
   loadStoredConfig,
   projectConfigForSave,
   resolveServer,
+  resolveServerOrGlobal,
   saveConfig,
 };

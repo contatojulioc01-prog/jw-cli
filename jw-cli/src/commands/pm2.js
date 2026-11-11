@@ -1,5 +1,5 @@
 const { Command } = require('commander');
-const { loadStoredConfig, resolveServer } = require('../lib/project-config');
+const { resolveServerOrGlobal } = require('../lib/project-config');
 const { getRemoteClient } = require('../lib/remote');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 
@@ -33,9 +33,11 @@ function formatBytes(bytes) {
 
 async function runPm2Status(options = {}) {
   const cwd = options.cwd || process.cwd();
-  const storedConfig = await loadStoredConfig(cwd);
-  const serverName = options.serverName;
-  const resolved = resolveServer(storedConfig, serverName);
+  const resolved = await resolveServerOrGlobal({
+    cwd,
+    serverName: options.serverName,
+    serverConfig: options.serverConfig,
+  });
 
   if (resolved.config.remote.protocol !== 'ssh') {
     throw new Error('Gerenciamento do PM2 remoto requer conexão SSH.');
@@ -79,8 +81,11 @@ async function runPm2Status(options = {}) {
 
 async function runPm2Logs(options = {}) {
   const cwd = options.cwd || process.cwd();
-  const storedConfig = await loadStoredConfig(cwd);
-  const resolved = resolveServer(storedConfig, options.serverName);
+  const resolved = await resolveServerOrGlobal({
+    cwd,
+    serverName: options.serverName,
+    serverConfig: options.serverConfig,
+  });
 
   if (resolved.config.remote.protocol !== 'ssh') {
     throw new Error('Visualização de logs do PM2 requer conexão SSH.');
@@ -111,8 +116,11 @@ async function runPm2Logs(options = {}) {
 
 async function runPm2Restart(options = {}) {
   const cwd = options.cwd || process.cwd();
-  const storedConfig = await loadStoredConfig(cwd);
-  const resolved = resolveServer(storedConfig, options.serverName);
+  const resolved = await resolveServerOrGlobal({
+    cwd,
+    serverName: options.serverName,
+    serverConfig: options.serverConfig,
+  });
 
   if (resolved.config.remote.protocol !== 'ssh') {
     throw new Error('Reinicialização de processo PM2 requer conexão SSH.');

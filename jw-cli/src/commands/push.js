@@ -151,10 +151,7 @@ async function runPostDeployCommands(client, config, deployRoot, commands) {
   }
 }
 
-async function loadPrompt() {
-  const inquirerModule = await import('inquirer');
-  return inquirerModule.default.prompt.bind(inquirerModule.default);
-}
+const { loadPrompt } = require('../lib/prompt');
 
 function commitWasPushedTo(commit, serverName) {
   if (!serverName) return commit.pushed === true;

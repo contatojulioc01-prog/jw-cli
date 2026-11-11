@@ -14,12 +14,9 @@ const { runStatus } = require('./status');
 const { runDiff } = require('./diff');
 const { runLog } = require('./log');
 const { runInit } = require('./init');
-const { loadStoredConfig, configuredServerNames } = require('../lib/project-config');
-
-async function loadInquirer() {
-  const inquirerModule = await import('inquirer');
-  return inquirerModule.default;
-}
+const { loadStoredConfig, configuredServerNames, findProjectRoot } = require('../lib/project-config');
+const { loadServerConfig } = require('../lib/server-config');
+const { loadInquirer } = require('../lib/prompt');
 
 function renderBanner(version) {
   const line = '═'.repeat(54);
@@ -36,12 +33,23 @@ async function showInteractiveMenu(options = {}) {
 
   let hasProject = false;
   let servers = [];
+  let projectRoot = await findProjectRoot(cwd);
   try {
-    const config = await loadStoredConfig(cwd);
+    const config = await loadStoredConfig(projectRoot || cwd);
     servers = configuredServerNames(config);
     hasProject = true;
   } catch {
     hasProject = false;
+  }
+
+  // Se a pasta atual não tiver .jw, carrega os servidores cadastrados globalmente
+  if (servers.length === 0) {
+    try {
+      const globalConfig = await loadServerConfig(options.serverConfig);
+      servers = (globalConfig.servers || []).map((s) => s.name);
+    } catch {
+      servers = [];
+    }
   }
 
   renderBanner(version);
@@ -126,6 +134,24 @@ async function showInteractiveMenu(options = {}) {
     return;
   }
 
+  const targetCwd = projectRoot || cwd;
+
+  // Validação amigável para ações que dependem de um projeto JW local inicializado
+  const projectOnlyActions = ['commit', 'recommit', 'push', 'rollback', 'status', 'log'];
+  if (projectOnlyActions.includes(action) && !hasProject) {
+    console.log(chalk.red('Esta pasta não é um projeto JW inicializado.'));
+    console.log(chalk.gray('Execute ') + chalk.bold('jw init') + chalk.gray(' para inicializar um novo projeto nesta pasta.'));
+    return;
+  }
+
+  // Se a ação depender de servidores e não houver nenhum cadastrado (nem local nem global)
+  const serverActions = ['push', 'rollback', 'pm2_status', 'pm2_logs', 'pm2_restart', 'port', 'manifest', 'unlock'];
+  if (serverActions.includes(action) && servers.length === 0) {
+    console.log(chalk.red('Nenhum servidor cadastrado.'));
+    console.log(chalk.gray('Execute ') + chalk.bold('jw config') + chalk.gray(' para cadastrar um servidor (SSH/FTP).'));
+    return;
+  }
+
   // Subfluxos interativos intuitivos
   if (action === 'commit') {
     const { msg } = await inquirer.prompt([
@@ -136,7 +162,7 @@ async function showInteractiveMenu(options = {}) {
         default: '',
       },
     ]);
-    await runCommit(msg, { cwd });
+    await runCommit(msg, { cwd: targetCwd });
     return;
   }
 
@@ -149,7 +175,7 @@ async function showInteractiveMenu(options = {}) {
         default: 'Recommit geral de arquivos',
       },
     ]);
-    await runCommit(msg, { cwd, recommit: true });
+    await runCommit(msg, { cwd: targetCwd, recommit: true });
     return;
   }
 
@@ -174,7 +200,7 @@ async function showInteractiveMenu(options = {}) {
         default: false,
       },
     ]);
-    await runPush({ cwd, serverName: targetServer, dryRun });
+    await runPush({ cwd: targetCwd, serverName: targetServer, dryRun });
     return;
   }
 
@@ -191,7 +217,7 @@ async function showInteractiveMenu(options = {}) {
       ]);
       targetServer = resp.server;
     }
-    await runRollback({ cwd, server: targetServer });
+    await runRollback({ cwd: targetCwd, server: targetServer });
     return;
   }
 
@@ -208,7 +234,7 @@ async function showInteractiveMenu(options = {}) {
       ]);
       targetServer = resp.server;
     }
-    await runPm2Status({ cwd, serverName: targetServer });
+    await runPm2Status({ cwd: targetCwd, serverName: targetServer });
     return;
   }
 
@@ -233,7 +259,7 @@ async function showInteractiveMenu(options = {}) {
         default: '50',
       },
     ]);
-    await runPm2Logs({ cwd, serverName: targetServer, lines: parseInt(lines, 10) || 50 });
+    await runPm2Logs({ cwd: targetCwd, serverName: targetServer, lines: parseInt(lines, 10) || 50 });
     return;
   }
 
@@ -250,7 +276,7 @@ async function showInteractiveMenu(options = {}) {
       ]);
       targetServer = resp.server;
     }
-    await runPm2Restart({ cwd, serverName: targetServer });
+    await runPm2Restart({ cwd: targetCwd, serverName: targetServer });
     return;
   }
 
@@ -290,9 +316,9 @@ async function showInteractiveMenu(options = {}) {
           },
         },
       ]);
-      await runPortCommand({ cwd, serverName: targetServer, open: port });
+      await runPortCommand({ cwd: targetCwd, serverName: targetServer, open: port });
     } else {
-      await runPortCommand({ cwd, serverName: targetServer });
+      await runPortCommand({ cwd: targetCwd, serverName: targetServer });
     }
     return;
   }
@@ -310,7 +336,7 @@ async function showInteractiveMenu(options = {}) {
       ]);
       targetServer = resp.server;
     }
-    await runManifest({ cwd, serverName: targetServer });
+    await runManifest({ cwd: targetCwd, serverName: targetServer });
     return;
   }
 
@@ -327,17 +353,17 @@ async function showInteractiveMenu(options = {}) {
       ]);
       targetServer = resp.server;
     }
-    await runUnlock({ cwd, serverName: targetServer });
+    await runUnlock({ cwd: targetCwd, serverName: targetServer });
     return;
   }
 
   if (action === 'status') {
-    await runStatus({ cwd });
+    await runStatus({ cwd: targetCwd });
     return;
   }
 
   if (action === 'log') {
-    await runLog({ cwd });
+    await runLog({ cwd: targetCwd });
     return;
   }
 

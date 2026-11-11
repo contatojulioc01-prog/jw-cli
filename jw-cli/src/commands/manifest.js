@@ -1,5 +1,5 @@
 const { Command } = require('commander');
-const { loadStoredConfig, resolveServer } = require('../lib/project-config');
+const { resolveServerOrGlobal } = require('../lib/project-config');
 const { getRemoteClient } = require('../lib/remote');
 const { logError, logInfo, logSuccess, logWarn } = require('../lib/logger');
 const { remoteDeployRoot } = require('./push');
@@ -24,8 +24,11 @@ async function readRemoteManifest(client, config) {
 
 async function runManifest(options = {}) {
   const cwd = options.cwd || process.cwd();
-  const storedConfig = await loadStoredConfig(cwd);
-  const resolved = resolveServer(storedConfig, options.serverName);
+  const resolved = await resolveServerOrGlobal({
+    cwd,
+    serverName: options.serverName,
+    serverConfig: options.serverConfig,
+  });
 
   const clientFactory = options.clientFactory || getRemoteClient;
   const client = await clientFactory(resolved.config);

@@ -4,6 +4,7 @@ const { configuredServerNames, loadConfig } = require('../lib/project-config');
 const { ensureInitialized, loadState, saveState } = require('../lib/project-state');
 const { getRemoteClient } = require('../lib/remote');
 const { executeRollback } = require('../lib/rollback');
+const { loadPrompt } = require('../lib/prompt');
 
 async function selectServer(cwd, options = {}) {
   const config = await loadConfig(cwd, { serverConfig: options.serverConfig });
@@ -15,16 +16,14 @@ async function selectServer(cwd, options = {}) {
   }
   if (serverNames.length === 1) return serverNames[0];
   if (serverNames.length > 1) {
-    if (options.prompt) {
-      const answers = await options.prompt([{
-        type: 'list',
-        name: 'server',
-        message: 'Qual servidor deseja reverter (rollback)?',
-        choices: serverNames,
-      }]);
-      return answers.server;
-    }
-    return serverNames[0];
+    const prompt = options.prompt || await loadPrompt();
+    const answers = await prompt([{
+      type: 'list',
+      name: 'server',
+      message: 'Qual servidor deseja reverter (rollback)?',
+      choices: serverNames,
+    }]);
+    return answers.server;
   }
   return null;
 }

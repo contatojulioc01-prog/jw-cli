@@ -412,10 +412,7 @@ async function findCreatedPm2Process(client, prompt, previousProcesses) {
   return String(answer.createdPm2Process);
 }
 
-async function loadPrompt() {
-  const inquirerModule = await import('inquirer');
-  return inquirerModule.default.prompt.bind(inquirerModule.default);
-}
+const { loadPrompt } = require('../lib/prompt');
 
 async function runInit(options = {}) {
   const cwd = options.cwd || process.cwd();

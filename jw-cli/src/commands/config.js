@@ -22,10 +22,7 @@ function validPort(value) {
     ? true : 'Informe uma porta entre 1 e 65535.';
 }
 
-async function loadPrompt() {
-  const inquirerModule = await import('inquirer');
-  return inquirerModule.default.prompt.bind(inquirerModule.default);
-}
+const { loadPrompt } = require('../lib/prompt');
 
 function buildServerQuestions(existing = {}) {
   return [

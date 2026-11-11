@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { parseUsedPorts, suggestFreePorts } = require('../src/commands/port');
 
 test('port: parseUsedPorts detecta portas abertas no formato Linux (ss / netstat)', () => {
@@ -40,5 +41,50 @@ test('port: suggestFreePorts sugere as primeiras portas livres a partir de um va
   const suggestions = suggestFreePorts(used, 5000, 3);
 
   assert.deepEqual(suggestions, [5002, 5004, 5005]);
+});
+
+test('port: runPortCommand funciona sem projeto inicializado buscando do servidor global', async () => {
+  const { runPortCommand } = require('../src/commands/port');
+  const { saveServerConfig } = require('../src/lib/server-config');
+  const os = require('os');
+  const fs = require('fs/promises');
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jw-port-test-'));
+  await saveServerConfig(
+    {
+      version: 1,
+      servers: [
+        {
+          name: 'srv-teste',
+          protocol: 'ssh',
+          host: '127.0.0.1',
+          port: 22,
+          user: 'root',
+          auth: { type: 'password', password: '123' },
+          os: 'linux',
+        },
+      ],
+    },
+    { directory: tmpDir }
+  );
+
+  const mockClient = {
+    execCommand: async () => ({
+      stdout: 'LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 128 0.0.0.0:80 0.0.0.0:*',
+      stderr: '',
+      code: 0,
+    }),
+    disconnect: async () => {},
+  };
+
+  const result = await runPortCommand({
+    serverConfig: { directory: tmpDir },
+    clientFactory: async () => mockClient,
+  });
+
+  assert.ok(Array.isArray(result.freePorts));
+  assert.ok(result.freePorts.length > 0);
+  assert.equal(result.usedPorts.includes(22), true);
+  await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
