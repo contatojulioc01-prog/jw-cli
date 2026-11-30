@@ -353,7 +353,11 @@ class JwPanelProvider {
     if (message.type === 'ignoreFolder') return this.ignore(message.path, true);
     if (message.type === 'openIgnore') return this.openIgnore();
     if (message.type === 'copyPath') return this.vscode.env.clipboard.writeText(String(message.path || ''));
-    if (message.type === 'command' && ['jw.deploy', 'jw.deployPreview', 'jw.history', 'jw.openTerminal', 'jw.rollback', 'jw.ports', 'jw.openFirewallPort'].includes(message.command)) {
+    if (message.type === 'command' && [
+      'jw.deploy', 'jw.deployPreview', 'jw.history', 'jw.openTerminal',
+      'jw.rollback', 'jw.ports', 'jw.openFirewallPort',
+      'jw.openSetupStudio', 'jw.initializeProject', 'jw.configureServers',
+    ].includes(message.command)) {
       return this.vscode.commands.executeCommand(message.command);
     }
   }
@@ -790,6 +794,63 @@ body {
   width: 14px;
   text-align: center;
 }
+.setup-cta-card {
+  margin: 12px 2px;
+  padding: 16px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--vscode-button-background, #0e639c) 10%, var(--vscode-sideBar-background, #252526));
+  border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 35%, transparent);
+  text-align: center;
+}
+.setup-cta-badge {
+  width: 38px;
+  height: 38px;
+  margin: 0 auto 10px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.setup-cta-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  margin-bottom: 5px;
+}
+.setup-cta-desc {
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 12px;
+  line-height: 1.45;
+}
+.setup-cta-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  margin-bottom: 6px;
+}
+.setup-cta-btn:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+.setup-cta-btn.secondary {
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+  margin-bottom: 0;
+}
+.setup-cta-btn.secondary:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+}
 </style>
 </head>
 <body>
@@ -822,6 +883,8 @@ body {
         <div class="menu-item" data-command="jw.rollback"><span>⎌</span> Rollback (Reverter último)</div>
         <div class="menu-item" data-command="jw.ports"><span>⌗</span> Portas disponíveis</div>
         <div class="menu-item" data-command="jw.openFirewallPort"><span>🛡</span> Abrir porta firewall</div>
+        <div class="menu-item" data-command="jw.openSetupStudio"><span>⚙</span> Configuração Visual (.jw &amp; PM2)</div>
+        <div class="menu-item" data-command="jw.configureServers"><span>🖥</span> Servidores Globais</div>
       </div>
     </div>
 
@@ -1311,13 +1374,38 @@ function render() {
   changes.textContent = '';
   updateMainActionButton();
 
+  const composerEl = document.querySelector('.composer');
+  const sectionEl = document.querySelector('.section');
+
   if (!state.initialized) {
-    const el = document.createElement('div');
-    el.className = 'empty';
-    el.textContent = 'Projeto não inicializado. Use JW Deploy: Inicializar projeto.';
-    changes.appendChild(el);
+    if (composerEl) composerEl.style.display = 'none';
+    if (sectionEl) sectionEl.style.display = 'block';
+    const card = document.createElement('div');
+    card.className = 'setup-cta-card';
+    card.innerHTML =
+      '<div class="setup-cta-badge">JW</div>' +
+      '<div class="setup-cta-title">Configure seu projeto JW</div>' +
+      '<div class="setup-cta-desc">Configure servidores SSH/FTP, pastas de deploy, PM2 e portas livres em uma tela visual guiada.</div>';
+
+    const btnSetup = document.createElement('button');
+    btnSetup.type = 'button';
+    btnSetup.className = 'setup-cta-btn';
+    btnSetup.textContent = '⚙ Configurar Projeto JW';
+    btnSetup.onclick = () => send({ type: 'command', command: 'jw.openSetupStudio' });
+    card.appendChild(btnSetup);
+
+    const btnServers = document.createElement('button');
+    btnServers.type = 'button';
+    btnServers.className = 'setup-cta-btn secondary';
+    btnServers.textContent = '🖥 Gerenciar Servidores';
+    btnServers.onclick = () => send({ type: 'command', command: 'jw.configureServers' });
+    card.appendChild(btnServers);
+
+    changes.appendChild(card);
     return;
   }
+  if (composerEl) composerEl.style.display = '';
+  if (sectionEl) sectionEl.style.display = '';
   if (state.error) {
     const el = document.createElement('div');
     el.className = 'error';

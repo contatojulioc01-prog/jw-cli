@@ -56,8 +56,10 @@ async function inspectPorts(client, remoteOs = 'linux') {
   return parseUsedPorts(stdout, remoteOs);
 }
 
-async function openFirewallPort(client, port, remoteOs = 'linux') {
-  logInfo(`Configurando regra de firewall para a porta ${port} no servidor (${remoteOs})...`);
+async function openFirewallPort(client, port, remoteOs = 'linux', options = {}) {
+  if (!options.quiet) {
+    logInfo(`Configurando regra de firewall para a porta ${port} no servidor (${remoteOs})...`);
+  }
 
   if (remoteOs === 'windows') {
     const ruleName = `JW-Deploy-Port-${port}`;
@@ -71,11 +73,15 @@ async function openFirewallPort(client, port, remoteOs = 'linux') {
     const cmd = `if command -v ufw >/dev/null 2>&1; then ufw allow ${port}/tcp; elif command -v iptables >/dev/null 2>&1; then iptables -C INPUT -p tcp --dport ${port} -j ACCEPT 2>/dev/null || iptables -A INPUT -p tcp --dport ${port} -j ACCEPT; fi`;
     const res = await client.execCommand(cmd);
     if (!res || res.code !== 0) {
-      logWarn(`Aviso: Verifique as permissões de superusuário (sudo) no firewall Linux: ${(res && (res.stderr || res.stdout)) || ''}`);
+      if (!options.quiet) {
+        logWarn(`Aviso: Verifique as permissões de superusuário (sudo) no firewall Linux: ${(res && (res.stderr || res.stdout)) || ''}`);
+      }
     }
   }
 
-  logSuccess(`Porta ${port}/TCP liberada com sucesso no firewall do servidor.`);
+  if (!options.quiet) {
+    logSuccess(`Porta ${port}/TCP liberada com sucesso no firewall do servidor.`);
+  }
 }
 
 async function runPortCommand(options = {}) {
@@ -100,14 +106,30 @@ async function runPortCommand(options = {}) {
       if (isNaN(portToOpen) || portToOpen < 1 || portToOpen > 65535) {
         throw new Error(`Porta inválida para abertura no firewall: ${options.open}`);
       }
-      await openFirewallPort(client, portToOpen, remoteOs);
-      return { ok: true, openedPort: portToOpen };
+      await openFirewallPort(client, portToOpen, remoteOs, { quiet: Boolean(options.json) });
+      const payload = { ok: true, server: resolved.serverName, os: remoteOs, openedPort: portToOpen };
+      if (options.json) console.log(JSON.stringify(payload));
+      return payload;
     }
 
-    logInfo(`Verificando portas em uso no servidor "${resolved.serverName}" (${remoteOs})...`);
+    if (!options.json) {
+      logInfo(`Verificando portas em uso no servidor "${resolved.serverName}" (${remoteOs})...`);
+    }
     const usedPorts = await inspectPorts(client, remoteOs);
     const startPort = parseInt(options.start, 10) || 5000;
     const freePorts = suggestFreePorts(usedPorts, startPort, 5);
+
+    const payload = {
+      server: resolved.serverName,
+      os: remoteOs,
+      usedPorts: Array.from(usedPorts).sort((a, b) => a - b),
+      freePorts,
+    };
+
+    if (options.json) {
+      console.log(JSON.stringify(payload));
+      return payload;
+    }
 
     logSuccess(`\nPortas sugeridas disponíveis para uso em "${resolved.serverName}":`);
     console.log(freePorts.map((p) => `  ✓ Porta ${p}`).join('\n'));
@@ -117,10 +139,7 @@ async function runPortCommand(options = {}) {
       logInfo(`  jw port --server ${resolved.serverName} --open ${freePorts[0]}`);
     }
 
-    return {
-      usedPorts: Array.from(usedPorts).sort((a, b) => a - b),
-      freePorts,
-    };
+    return payload;
   } finally {
     if (client && typeof client.disconnect === 'function') {
       await client.disconnect().catch(() => {});
@@ -133,6 +152,7 @@ const portCommand = new Command('port')
   .option('--server <name>', 'servidor configurado')
   .option('--start <number>', 'porta inicial para busca de disponíveis (padrão: 5000)', '5000')
   .option('--open <port>', 'abre a porta indicada no firewall remoto (TCP)')
+  .option('--json', 'exibe o resultado em formato JSON')
   .addHelpText('after', `
 Exemplos:
   $ jw port --server producao               Lista portas livres a partir da 5000
@@ -144,6 +164,7 @@ Exemplos:
       serverName: cmdOptions.server,
       start: cmdOptions.start,
       open: cmdOptions.open,
+      json: Boolean(cmdOptions.json),
     })
   );
 

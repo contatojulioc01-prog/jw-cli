@@ -66,7 +66,7 @@ test('activate registra a barra lateral e todos os comandos principais', () => {
     assert.ok(treeViews.some((item) => item.id === 'jw.graphView'));
     assert.ok(webviewViews.some((item) => item.id === 'jw.changesView'));
     for (const command of [
-      'jw.configureServers', 'jw.initializeProject', 'jw.status', 'jw.diff',
+      'jw.openSetupStudio', 'jw.configureServers', 'jw.initializeProject', 'jw.status', 'jw.diff',
       'jw.commit', 'jw.deployPreview', 'jw.deploy', 'jw.history',
       'jw.testConnection', 'jw.restore', 'jw.prune', 'jw.scm.refresh',
       'jw.scm.commit', 'jw.scm.commitAndPush', 'jw.scm.push', 'jw.scm.openChange',

@@ -4,6 +4,7 @@ const vscode = require('vscode');
 const { JwRunner } = require('./jw-runner');
 const { JwGraphProvider, changeCount, formatDate, wasPushed } = require('./jw-graph');
 const { JwPanelProvider } = require('./jw-panel');
+const { JwSetupStudioPanel } = require('./jw-setup-panel');
 const { readProjectState } = require('./project-state');
 
 function activate(context) {
@@ -36,6 +37,7 @@ function activate(context) {
   };
   const graph = new JwGraphProvider(vscode, root);
   const panel = new JwPanelProvider(vscode, runner, root);
+  const setupStudio = new JwSetupStudioPanel(vscode, runner, root, () => refresh());
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   status.command = 'workbench.view.extension.jw';
   status.show();
@@ -114,14 +116,9 @@ function activate(context) {
 
   const commands = {
     'jw.refresh': refresh,
-    'jw.configureServers': () => terminalCommand(
-      ['config'],
-      'Conclua o cadastro no terminal. Depois, clique em Atualizar.',
-    ),
-    'jw.initializeProject': () => terminalCommand(
-      ['init'],
-      'Conclua a inicialização guiada no terminal.',
-    ),
+    'jw.openSetupStudio': (tab) => setupStudio.open(tab === 'servers' ? 'servers' : 'project'),
+    'jw.configureServers': () => setupStudio.open('servers'),
+    'jw.initializeProject': () => setupStudio.open('project'),
     'jw.status': () => execute(['status'], 'Verificando alterações...'),
     'jw.diff': () => execute(['diff'], 'Comparando arquivos...'),
     'jw.history': () => execute(['log'], 'Carregando histórico...'),
@@ -305,6 +302,7 @@ function activate(context) {
   context.subscriptions.push(
     output,
     status,
+    setupStudio,
     vscode.window.registerWebviewViewProvider('jw.changesView', panel),
     vscode.window.registerTreeDataProvider('jw.graphView', graph),
     ...Object.entries(commands).map(([id, handler]) => vscode.commands.registerCommand(id, handler)),

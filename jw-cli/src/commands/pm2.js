@@ -49,14 +49,31 @@ async function runPm2Status(options = {}) {
   try {
     const result = await client.execCommand('pm2 jlist');
     if (!result || result.code !== 0) {
+      if (options.json) {
+        const errMsg = (result && (result.stderr || result.stdout)) || 'PM2 não encontrado ou erro ao executar pm2 jlist.';
+        throw new Error(String(errMsg).trim());
+      }
       // Fallback para pm2 status tabular
       const rawResult = await client.execCommand('pm2 status');
       logInfo(rawResult ? rawResult.stdout : 'Nenhum processo retornado.');
       return;
     }
 
-    const list = parsePm2Processes(result.stdout);
-    if (!list || list.length === 0) {
+    const list = parsePm2Processes(result.stdout) || [];
+    if (options.json) {
+      const payload = {
+        server: resolved.serverName,
+        os: (resolved.config.remote && resolved.config.remote.os) || 'linux',
+        processes: list.map((p) => ({
+          ...p,
+          memoryFormatted: formatBytes(p.memory),
+        })),
+      };
+      console.log(JSON.stringify(payload));
+      return payload;
+    }
+
+    if (list.length === 0) {
       logInfo('Nenhum processo PM2 em execução no servidor.');
       return;
     }
@@ -166,7 +183,8 @@ pm2Command
   .command('status')
   .description('Lista os processos PM2 e consumo de recursos no servidor')
   .option('--server <name>', 'nome do servidor configurado')
-  .action((cmdOptions) => runPm2Status({ serverName: cmdOptions.server }));
+  .option('--json', 'exibe a lista de processos em formato JSON')
+  .action((cmdOptions) => runPm2Status({ serverName: cmdOptions.server, json: Boolean(cmdOptions.json) }));
 
 pm2Command
   .command('logs')

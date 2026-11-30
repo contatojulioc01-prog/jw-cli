@@ -148,3 +148,4 @@ npm test
 ## 📄 Licença
 
 Distribuído sob licença proprietária/MIT. Desenvolvido para máxima agilidade e confiabilidade em deploys empresariais.
+

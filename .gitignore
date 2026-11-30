@@ -66,3 +66,4 @@ credentials.json
 
 # Empacotamento / Extensões / VSIX gerados em subpastas
 jw-vscode/*.vsix
+

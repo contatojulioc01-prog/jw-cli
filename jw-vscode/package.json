@@ -2,7 +2,7 @@
   "name": "jw-deploy",
   "displayName": "JW Deploy",
   "description": "Deploy SSH/FTP, backups e gerenciamento PM2 diretamente no VS Code.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "garotodeprograma",
   "license": "MIT",
   "engines": {
@@ -35,6 +35,12 @@
         "title": "Atualizar",
         "category": "JW Deploy",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "jw.openSetupStudio",
+        "title": "Configuração Visual (.jw & PM2)",
+        "category": "JW Deploy",
+        "icon": "$(settings-gear)"
       },
       {
         "command": "jw.configureServers",
@@ -210,9 +216,14 @@
           "group": "navigation@1"
         },
         {
-          "command": "jw.refresh",
+          "command": "jw.openSetupStudio",
           "when": "view == jw.changesView",
           "group": "navigation@2"
+        },
+        {
+          "command": "jw.refresh",
+          "when": "view == jw.changesView",
+          "group": "navigation@3"
         },
         {
           "command": "jw.history",

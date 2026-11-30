@@ -1,7 +1,7 @@
 const { Command } = require('commander');
 const { logInfo, logSuccess } = require('../lib/logger');
 const {
-  configuredServerNames, loadConfig, loadStoredConfig, saveConfig,
+  configuredServerNames, loadConfig, loadStoredConfig, resolveServerOrGlobal, saveConfig,
 } = require('../lib/project-config');
 const { readPm2Processes } = require('./init');
 const { getRemoteClient } = require('../lib/remote');
@@ -166,16 +166,53 @@ async function runSetConfig(keyPath, rawValue, options = {}) {
 async function runTestConnection(options = {}) {
   const cwd = options.cwd || process.cwd();
   const clientFactory = options.clientFactory || getRemoteClient;
-  const config = await loadConfig(cwd);
+  let config;
+  let serverName;
+  if (options.serverName) {
+    const resolved = await resolveServerOrGlobal({
+      cwd,
+      serverName: options.serverName,
+      serverConfig: options.serverConfig,
+    });
+    config = resolved.config;
+    serverName = resolved.serverName;
+  } else {
+    config = await loadConfig(cwd);
+    serverName = config.server || (config.remote && config.remote.host) || 'padrão';
+  }
+  const targetPath = options.remotePath || (config.remote && config.remote.remotePath);
   const client = await clientFactory(config);
   try {
-    const entries = await client.list(config.remote.remotePath);
+    let entries = [];
+    if (targetPath) {
+      entries = await client.list(targetPath);
+    } else if (config.remote.protocol === 'ssh' && typeof client.execCommand === 'function') {
+      await client.execCommand('echo jw-ok');
+    } else if (typeof client.list === 'function') {
+      entries = await client.list('.');
+    }
+    if (options.json) {
+      const payload = {
+        ok: true,
+        server: serverName,
+        protocol: config.remote.protocol,
+        host: config.remote.host,
+        port: config.remote.port,
+        os: config.remote.os || 'linux',
+        remotePath: targetPath || null,
+        entriesCount: entries.length,
+      };
+      console.log(JSON.stringify(payload));
+      return payload;
+    }
     logSuccess(`Conexão ${config.remote.protocol.toUpperCase()} realizada com sucesso.`);
-    logInfo(`Conteúdo de ${config.remote.remotePath}:`);
-    if (entries.length === 0) logInfo('  (diretório vazio)');
-    for (const entry of entries) {
-      const marker = entry.type === 'directory' ? 'd' : '-';
-      logInfo(`  ${marker} ${entry.name}`);
+    if (targetPath) {
+      logInfo(`Conteúdo de ${targetPath}:`);
+      if (entries.length === 0) logInfo('  (diretório vazio)');
+      for (const entry of entries) {
+        const marker = entry.type === 'directory' ? 'd' : '-';
+        logInfo(`  ${marker} ${entry.name}`);
+      }
     }
     return entries;
   } finally {
@@ -255,7 +292,14 @@ command
 command
   .command('test-connection')
   .description('Testa a conexão e lista o caminho remoto configurado')
-  .action(() => runTestConnection());
+  .option('--server <name>', 'nome do servidor para testar (projeto ou global)')
+  .option('--remote-path <path>', 'caminho remoto opcional para validar listagem')
+  .option('--json', 'exibe o resultado em formato JSON')
+  .action((cmdOptions) => runTestConnection({
+    serverName: cmdOptions.server,
+    remotePath: cmdOptions.remotePath,
+    json: Boolean(cmdOptions.json),
+  }));
 
 command
   .command('migrate-pm2')
