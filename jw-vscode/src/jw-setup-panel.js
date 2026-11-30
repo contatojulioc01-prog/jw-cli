@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const path = require('path');
+const { SVG_ICONS, uiIcon } = require('./jw-icons');
 const {
   deleteGlobalServer,
   detectWorkspaceMetadata,
@@ -1088,6 +1089,29 @@ details.json-preview pre {
 .mt-8 { margin-top: 8px; }
 .mt-12 { margin-top: 12px; }
 .text-muted { color: var(--muted); font-size: 12px; }
+.ui-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.ui-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.detect-icon .ui-svg {
+  width: 20px;
+  height: 20px;
+  color: var(--info);
+}
+.step-badge .ui-svg {
+  width: 14px;
+  height: 14px;
+}
 </style>
 </head>
 <body>
@@ -1106,8 +1130,8 @@ details.json-preview pre {
       </div>
     </div>
     <div class="tabs">
-      <button type="button" id="tabProject" class="tab-btn active">🚀 Configurar Projeto (.jw)</button>
-      <button type="button" id="tabServers" class="tab-btn">🖥️ Servidores Globais</button>
+      <button type="button" id="tabProject" class="tab-btn active">${uiIcon('rocket')} Configurar Projeto (.jw)</button>
+      <button type="button" id="tabServers" class="tab-btn">${uiIcon('server')} Servidores Globais</button>
     </div>
   </div>
 
@@ -1117,7 +1141,7 @@ details.json-preview pre {
       <div class="text-muted">Os arquivos <code>.jw</code>, <code>.jwignore</code> e <code>.jwdata/state.json</code> estão prontos para uso.</div>
     </div>
     <div style="display:flex;gap:8px;">
-      <button type="button" id="btnFirstDeploy" class="btn btn-success btn-sm">☁ Fazer 1º Commit &amp; Deploy</button>
+      <button type="button" id="btnFirstDeploy" class="btn btn-success btn-sm">${uiIcon('cloudUpload')} Fazer 1º Commit &amp; Deploy</button>
       <button type="button" id="btnCloseSaved" class="btn btn-secondary btn-sm">Fechar</button>
     </div>
   </div>
@@ -1130,7 +1154,7 @@ details.json-preview pre {
   <div id="viewProject">
     <div class="detect-banner">
       <div class="detect-info">
-        <span class="detect-icon">✨</span>
+        <span class="detect-icon">${uiIcon('sparkles')}</span>
         <div>
           <div id="detectTitle" class="detect-title">Analisando projeto...</div>
           <div class="detect-sub">Aplique um preset com 1 clique para preencher PM2 e comandos automaticamente</div>
@@ -1275,7 +1299,7 @@ details.json-preview pre {
       </div>
 
       <details class="json-preview">
-        <summary>👁 Ver prévia do arquivo <code>.jw</code> gerado em tempo real</summary>
+        <summary style="display:flex;align-items:center;gap:6px;">${uiIcon('eye')} Ver prévia do arquivo <code>.jw</code> gerado em tempo real</summary>
         <pre id="jsonPreview">{}</pre>
       </details>
     </div>
@@ -1286,7 +1310,7 @@ details.json-preview pre {
     <div class="card">
       <div class="card-header">
         <div class="card-title-wrap">
-          <span class="step-badge">🖥️</span>
+          <span class="step-badge">${uiIcon('server')}</span>
           <div>
             <h2 class="card-title">Servidores Cadastrados Globalmente</h2>
             <p class="card-desc">Salvos com segurança no perfil do usuário e compartilhados entre todos os seus projetos.</p>
@@ -1303,7 +1327,7 @@ details.json-preview pre {
     <div class="card" id="serverFormCard">
       <div class="card-header">
         <div class="card-title-wrap">
-          <span class="step-badge">✎</span>
+          <span class="step-badge">${uiIcon('edit')}</span>
           <div>
             <h2 id="serverFormTitle" class="card-title">Adicionar Novo Servidor</h2>
             <p class="card-desc">Configure credenciais SSH ou FTP para usar em qualquer projeto JW.</p>
@@ -1331,8 +1355,8 @@ details.json-preview pre {
         <div class="field">
           <label for="srvOs">Sistema Operacional</label>
           <select id="srvOs">
-            <option value="linux">🐧 Linux</option>
-            <option value="windows">🪟 Windows Server</option>
+            <option value="linux">Linux</option>
+            <option value="windows">Windows Server</option>
           </select>
         </div>
       </div>
@@ -1358,8 +1382,8 @@ details.json-preview pre {
         <div class="field" id="srvAuthTypeWrap">
           <label for="srvAuthType">Método de Autenticação</label>
           <select id="srvAuthType">
-            <option value="password">🔑 Senha</option>
-            <option value="key">🔐 Chave Privada SSH (.pem / id_rsa)</option>
+            <option value="password">Senha</option>
+            <option value="key">Chave Privada SSH (.pem / id_rsa)</option>
           </select>
         </div>
 
@@ -1370,7 +1394,7 @@ details.json-preview pre {
           </label>
           <div class="input-with-btn">
             <input type="password" id="srvPassword" placeholder="Digite a senha do servidor">
-            <button type="button" id="btnTogglePwd" class="btn btn-secondary btn-sm" title="Mostrar/ocultar senha">👁</button>
+            <button type="button" id="btnTogglePwd" class="btn btn-secondary btn-sm" title="Mostrar/ocultar senha">${uiIcon('eye')}</button>
           </div>
         </div>
 
@@ -1381,7 +1405,7 @@ details.json-preview pre {
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
-        <button type="button" id="btnSaveServer" class="btn btn-primary">💾 Salvar Servidor</button>
+        <button type="button" id="btnSaveServer" class="btn btn-primary">${uiIcon('save')} Salvar Servidor</button>
       </div>
     </div>
   </div>
@@ -1392,15 +1416,19 @@ details.json-preview pre {
   <div class="sticky-footer-inner">
     <div id="validationSummary" class="pill pill-neutral">Verificando...</div>
     <div class="footer-actions">
-      <button type="button" id="btnOpenTerminalInit" class="btn btn-ghost btn-sm" title="Abrir assistente clássico no terminal">⌘ Terminal</button>
+      <button type="button" id="btnOpenTerminalInit" class="btn btn-ghost btn-sm" title="Abrir assistente clássico no terminal">${uiIcon('terminal')} Terminal</button>
       <button type="button" id="btnClosePanel" class="btn btn-secondary">Cancelar</button>
-      <button type="button" id="btnSaveProject" class="btn btn-primary">💾 Salvar Configuração (.jw)</button>
+      <button type="button" id="btnSaveProject" class="btn btn-primary">${uiIcon('save')} Salvar Configuração (.jw)</button>
     </div>
   </div>
 </div>
 
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
+const UI_ICONS = ${JSON.stringify(SVG_ICONS)};
+function icon(name) {
+  return UI_ICONS[name] ? '<span class="ui-svg" aria-hidden="true">' + UI_ICONS[name] + '</span>' : '';
+}
 
 let appState = {
   activeTab: 'project',
@@ -1426,7 +1454,7 @@ const $ = (id) => document.getElementById(id);
 
 function showToast(message, type = 'success') {
   const el = $('toast');
-  el.textContent = (type === 'success' ? '✓ ' : '✕ ') + message;
+  el.innerHTML = icon(type === 'success' ? 'check' : 'close') + '<span>' + escapeHtml(message) + '</span>';
   el.className = 'toast show ' + type;
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => {
@@ -1607,11 +1635,11 @@ function updateLivePreviewAndValidation() {
   const saveBtn = $('btnSaveProject');
   if (err) {
     summary.className = 'pill pill-warning';
-    summary.textContent = '⚠ ' + err;
+    summary.innerHTML = icon('alert') + ' ' + escapeHtml(err);
     saveBtn.disabled = true;
   } else {
     summary.className = 'pill pill-success';
-    summary.textContent = '✓ Tudo pronto para salvar (' + payload.servers.join(', ') + ')';
+    summary.innerHTML = icon('check') + ' Tudo pronto para salvar (' + escapeHtml(payload.servers.join(', ')) + ')';
     saveBtn.disabled = false;
   }
   $('backupFolderField').classList.toggle('hidden', !$('toggleBackup').checked);
@@ -1638,25 +1666,25 @@ function renderProjectServers() {
     if (status === 'testing') {
       statusHtml = '<span class="pill pill-info"><span class="spinner"></span> Testando...</span>';
     } else if (status && status.ok) {
-      statusHtml = '<span class="pill pill-success">✓ Online</span>';
+      statusHtml = '<span class="pill pill-success">' + icon('check') + ' Online</span>';
     } else if (status && !status.ok) {
-      statusHtml = '<span class="pill pill-danger" title="' + escapeHtml(status.error) + '">✕ Falha</span>';
+      statusHtml = '<span class="pill pill-danger" title="' + escapeHtml(status.error) + '">' + icon('close') + ' Falha</span>';
     }
 
     card.innerHTML =
       '<div class="server-card-top">' +
         '<div class="server-card-name">' +
-          '<span class="check-box">' + (isSelected ? '✓' : '') + '</span>' +
+          '<span class="check-box">' + (isSelected ? icon('check') : '') + '</span>' +
           '<span>' + escapeHtml(srv.name) + '</span>' +
         '</div>' +
         '<div style="display:flex;gap:5px;">' +
-          '<span class="pill pill-neutral">' + (srv.os === 'windows' ? '🪟 Windows' : '🐧 Linux') + '</span>' +
+          '<span class="pill pill-neutral">' + (srv.os === 'windows' ? icon('windows') + ' Windows' : icon('linux') + ' Linux') + '</span>' +
           '<span class="pill pill-info">' + escapeHtml(srv.protocol.toUpperCase()) + '</span>' +
         '</div>' +
       '</div>' +
       '<div class="server-meta">' + escapeHtml(srv.user) + '@' + escapeHtml(srv.host) + ':' + escapeHtml(srv.port) + '</div>' +
       '<div class="server-card-footer">' +
-        '<button type="button" class="btn btn-secondary btn-sm btn-test-srv" data-srv="' + escapeHtml(srv.name) + '">⚡ Testar conexão</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm btn-test-srv" data-srv="' + escapeHtml(srv.name) + '">' + icon('bolt') + ' Testar conexão</button>' +
         statusHtml +
       '</div>' +
       (status && !status.ok ? '<div class="text-muted mt-8" style="color:#fca5a5;">' + escapeHtml(status.error) + '</div>' : '');
@@ -1755,11 +1783,11 @@ function renderRemotePaths() {
     row.innerHTML =
       '<div>' +
         '<div style="font-weight:700;">' + escapeHtml(srvName) + '</div>' +
-        '<div class="text-muted">' + (srv && srv.os === 'windows' ? '🪟 Windows' : '🐧 Linux') + '</div>' +
+        '<div class="text-muted" style="display:flex;align-items:center;gap:4px;">' + (srv && srv.os === 'windows' ? icon('windows') + ' Windows' : icon('linux') + ' Linux') + '</div>' +
       '</div>' +
       '<div>' +
         '<input type="text" class="mono remote-path-input" data-srv="' + escapeHtml(srvName) + '" value="' + escapeHtml(remotePath) + '" placeholder="' + (srv && srv.os === 'windows' ? 'Ex.: C:/server' : 'Ex.: /home/deploys') + '">' +
-        '<div class="path-preview" id="preview-path-' + escapeHtml(srvName) + '">📁 Destino final: ' + escapeHtml(fullPreview) + '</div>' +
+        '<div class="path-preview" id="preview-path-' + escapeHtml(srvName) + '" style="display:flex;align-items:center;gap:5px;">' + icon('folder') + ' Destino final: ' + escapeHtml(fullPreview) + '</div>' +
       '</div>';
 
     row.querySelector('.remote-path-input').addEventListener('input', (e) => {
@@ -1767,7 +1795,7 @@ function renderRemotePaths() {
       const cleanBase = e.target.value.trim().replace(/\\\\/g, '/').replace(/\\/+$/, '');
       const folder = $('inputDeployFolder').value.trim() || 'minha-app';
       const previewEl = row.querySelector('.path-preview');
-      previewEl.textContent = '📁 Destino final: ' + [cleanBase, folder].filter(Boolean).join('/');
+      previewEl.innerHTML = icon('folder') + ' Destino final: ' + escapeHtml([cleanBase, folder].filter(Boolean).join('/'));
       updateLivePreviewAndValidation();
     });
 
@@ -1846,8 +1874,8 @@ function renderPm2Section() {
         procListHtml;
     } else if (pm2.mode === 'create') {
       modeBodyHtml =
-        '<div class="text-muted" style="margin-bottom:10px;">' +
-          '💡 O JW só executará o <code>pm2 start</code> <strong>depois</strong> que os arquivos forem enviados no primeiro deploy — evitando erros de pasta vazia!' +
+        '<div class="text-muted" style="margin-bottom:10px;display:flex;align-items:center;gap:6px;">' +
+          icon('info') + '<span>O JW só executará o <code>pm2 start</code> <strong>depois</strong> que os arquivos forem enviados no primeiro deploy — evitando erros de pasta vazia!</span>' +
         '</div>' +
         '<div class="preset-row" style="margin-bottom:10px;">' +
           '<button type="button" class="preset-chip btn-pm2-tpl" data-tpl="node">Template Node.js</button>' +
@@ -1867,7 +1895,7 @@ function renderPm2Section() {
     // Subseção de Portas & Firewall
     let portsResultHtml = '';
     if (portsState && portsState.error) {
-      portsResultHtml = '<div class="text-muted mt-8" style="color:#fca5a5;">✕ ' + escapeHtml(portsState.error) + '</div>';
+      portsResultHtml = '<div class="text-muted mt-8" style="color:#fca5a5;display:flex;align-items:center;gap:5px;">' + icon('close') + ' ' + escapeHtml(portsState.error) + '</div>';
     } else if (portsState && Array.isArray(portsState.freePorts)) {
       portsResultHtml =
         '<div class="port-chips">' +
@@ -1880,21 +1908,21 @@ function renderPm2Section() {
       '<div class="pm2-server-header">' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
           '<strong>' + escapeHtml(srvName) + '</strong>' +
-          '<span class="pill pill-neutral">' + (srv && srv.os === 'windows' ? '🪟 Windows' : '🐧 Linux') + '</span>' +
+          '<span class="pill pill-neutral">' + (srv && srv.os === 'windows' ? icon('windows') + ' Windows' : icon('linux') + ' Linux') + '</span>' +
         '</div>' +
         '<span class="text-muted">' + escapeHtml(srv ? srv.host : '') + '</span>' +
       '</div>' +
       '<div class="mode-cards">' +
         '<div class="mode-card' + (pm2.mode === 'create' ? ' active' : '') + '" data-mode="create">' +
-          '<div class="mode-card-title">✨ Criar no 1º Deploy</div>' +
+          '<div class="mode-card-title">' + icon('sparkles') + ' Criar no 1º Deploy</div>' +
           '<div class="mode-card-desc">Ideal para projeto novo. Sobe automaticamente após enviar os arquivos.</div>' +
         '</div>' +
         '<div class="mode-card' + (pm2.mode === 'existing' ? ' active' : '') + '" data-mode="existing">' +
-          '<div class="mode-card-title">🔗 Processo Existente</div>' +
+          '<div class="mode-card-title">' + icon('link') + ' Processo Existente</div>' +
           '<div class="mode-card-desc">Busca a lista ao vivo do PM2 remoto para você clicar e vincular.</div>' +
         '</div>' +
         '<div class="mode-card' + (pm2.mode === 'none' ? ' active' : '') + '" data-mode="none">' +
-          '<div class="mode-card-title">⊘ Sem PM2</div>' +
+          '<div class="mode-card-title">' + icon('ban') + ' Sem PM2</div>' +
           '<div class="mode-card-desc">Apenas transfere arquivos (frontend estático, IIS ou controle manual).</div>' +
         '</div>' +
       '</div>' +
@@ -1903,13 +1931,13 @@ function renderPm2Section() {
         '<div class="ports-toolbar">' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<button type="button" class="btn btn-secondary btn-sm btn-check-ports"' + (isLoadingPorts ? ' disabled' : '') + '>' +
-              (isLoadingPorts ? '<span class="spinner"></span> Verificando portas...' : '🔍 Descobrir portas livres') +
+              (isLoadingPorts ? '<span class="spinner"></span> Verificando portas...' : icon('search') + ' Descobrir portas livres') +
             '</button>' +
           '</div>' +
           '<div style="display:flex;align-items:center;gap:6px;">' +
             '<input type="number" class="mono fw-port-input" placeholder="Porta (ex: 5005)" style="width:140px;padding:5px 8px;font-size:12px;" min="1" max="65535">' +
             '<button type="button" class="btn btn-secondary btn-sm btn-open-fw"' + (isOpeningFw ? ' disabled' : '') + '>' +
-              (isOpeningFw ? '<span class="spinner"></span> Abrindo...' : '🛡 Liberar Firewall') +
+              (isOpeningFw ? '<span class="spinner"></span> Abrindo...' : icon('shield') + ' Liberar Firewall') +
             '</button>' +
           '</div>' +
         '</div>' +
@@ -2082,28 +2110,28 @@ function renderGlobalServersList() {
     if (status === 'testing') {
       statusPill = '<span class="pill pill-info"><span class="spinner"></span> Testando</span>';
     } else if (status && status.ok) {
-      statusPill = '<span class="pill pill-success">✓ Online</span>';
+      statusPill = '<span class="pill pill-success">' + icon('check') + ' Online</span>';
     } else if (status && !status.ok) {
-      statusPill = '<span class="pill pill-danger">✕ Falha</span>';
+      statusPill = '<span class="pill pill-danger">' + icon('close') + ' Falha</span>';
     }
 
     card.innerHTML =
       '<div class="server-card-top">' +
         '<div class="server-card-name">' + escapeHtml(srv.name) + '</div>' +
         '<div style="display:flex;gap:5px;">' +
-          '<span class="pill pill-neutral">' + (srv.os === 'windows' ? '🪟 Windows' : '🐧 Linux') + '</span>' +
+          '<span class="pill pill-neutral">' + (srv.os === 'windows' ? icon('windows') + ' Windows' : icon('linux') + ' Linux') + '</span>' +
           '<span class="pill pill-info">' + escapeHtml(srv.protocol.toUpperCase()) + '</span>' +
         '</div>' +
       '</div>' +
       '<div class="server-meta">' + escapeHtml(srv.user) + '@' + escapeHtml(srv.host) + ':' + escapeHtml(srv.port) + ' · ' + (srv.authType === 'key' ? 'Chave SSH' : 'Senha') + '</div>' +
       '<div class="server-card-footer">' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-          '<button type="button" class="btn btn-secondary btn-sm btn-g-test">⚡ Testar</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm btn-g-edit">✎ Editar</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm btn-g-test">' + icon('bolt') + ' Testar</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm btn-g-edit">' + icon('edit') + ' Editar</button>' +
           (isConfirming
             ? '<button type="button" class="btn btn-danger btn-sm btn-g-del-yes">Confirmar exclusão</button>' +
               '<button type="button" class="btn btn-ghost btn-sm btn-g-del-no">Cancelar</button>'
-            : '<button type="button" class="btn btn-danger btn-sm btn-g-del">🗑</button>') +
+            : '<button type="button" class="btn btn-danger btn-sm btn-g-del" title="Remover servidor">' + icon('trash') + '</button>') +
         '</div>' +
         statusPill +
       '</div>' +
@@ -2208,10 +2236,10 @@ function hydrateFromBootstrap(data) {
   const pill = $('statusPill');
   if (cfg) {
     pill.className = 'pill pill-success';
-    pill.textContent = '✓ Projeto configurado (.jw)';
+    pill.innerHTML = icon('check') + ' Projeto configurado (.jw)';
   } else {
     pill.className = 'pill pill-warning';
-    pill.textContent = '○ Não inicializado';
+    pill.innerHTML = icon('circle') + ' Não inicializado';
   }
 
   $('detectTitle').textContent = 'Detectado: ' + (appState.metadata.detectedLabel || 'Projeto padrão');
@@ -2384,7 +2412,7 @@ window.addEventListener('message', (event) => {
   if (m.type === 'serverSaved') {
     const btn = $('btnSaveServer');
     btn.disabled = false;
-    btn.innerHTML = '💾 Salvar Servidor';
+    btn.innerHTML = icon('save') + ' Salvar Servidor';
     if (m.ok) {
       appState.servers = m.servers || [];
       if (!appState.editingServerOriginalName && m.server && !appState.selectedServers.includes(m.server.name)) {
@@ -2461,10 +2489,10 @@ window.addEventListener('message', (event) => {
   if (m.type === 'projectSaved') {
     const btn = $('btnSaveProject');
     btn.disabled = false;
-    btn.innerHTML = '💾 Salvar Configuração (.jw)';
+    btn.innerHTML = icon('save') + ' Salvar Configuração (.jw)';
     if (m.ok) {
       $('statusPill').className = 'pill pill-success';
-      $('statusPill').textContent = '✓ Projeto configurado (.jw)';
+      $('statusPill').innerHTML = icon('check') + ' Projeto configurado (.jw)';
       $('savedBanner').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast('Configuração (.jw) salva com sucesso!');

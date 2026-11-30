@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { JwSnapshotProvider, lastSnapshot, parseStatus } = require('./jw-scm');
+const { SVG_ICONS, uiIcon } = require('./jw-icons');
 const { readProjectState } = require('./project-state');
 
 const STATUS_LABEL = { A: 'Adicionado', M: 'Modificado', D: 'Excluído', U: 'Não rastreado', R: 'Renomeado' };
@@ -851,6 +852,24 @@ body {
 .setup-cta-btn.secondary:hover {
   background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
 }
+.ui-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.ui-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.step-icon .ui-svg {
+  width: 12px;
+  height: 12px;
+}
 </style>
 </head>
 <body>
@@ -872,19 +891,19 @@ body {
       <textarea id="message" class="message" rows="1" placeholder="Mensagem (Ctrl+Enter para fazer commit JW)"></textarea>
     </div>
     <div class="action-wrap">
-      <button id="commit" class="commit"><span>✓</span> Confirmação</button>
-      <button id="chevron" class="chevron" title="Mais opções">⌄</button>
+      <button id="commit" class="commit">${uiIcon('check')} Confirmação</button>
+      <button id="chevron" class="chevron" title="Mais opções">${uiIcon('chevronDown')}</button>
       <div id="actions" class="menu">
-        <div class="menu-item" data-mode="commit"><span>✓</span> Commit JW</div>
-        <div class="menu-item" data-mode="recommit"><span>↺</span> Recommit completo (-r)</div>
-        <div class="menu-item" data-mode="commitDeploy"><span>☁</span> Commit &amp; Deploy JW</div>
-        <div class="menu-item" data-command="jw.deployPreview"><span>◉</span> Simular deploy</div>
-        <div class="menu-item" data-command="jw.deploy"><span>↑</span> Executar deploy</div>
-        <div class="menu-item" data-command="jw.rollback"><span>⎌</span> Rollback (Reverter último)</div>
-        <div class="menu-item" data-command="jw.ports"><span>⌗</span> Portas disponíveis</div>
-        <div class="menu-item" data-command="jw.openFirewallPort"><span>🛡</span> Abrir porta firewall</div>
-        <div class="menu-item" data-command="jw.openSetupStudio"><span>⚙</span> Configuração Visual (.jw &amp; PM2)</div>
-        <div class="menu-item" data-command="jw.configureServers"><span>🖥</span> Servidores Globais</div>
+        <div class="menu-item" data-mode="commit">${uiIcon('check')} Commit JW</div>
+        <div class="menu-item" data-mode="recommit">${uiIcon('recommit')} Recommit completo (-r)</div>
+        <div class="menu-item" data-mode="commitDeploy">${uiIcon('cloudUpload')} Commit &amp; Deploy JW</div>
+        <div class="menu-item" data-command="jw.deployPreview">${uiIcon('eye')} Simular deploy</div>
+        <div class="menu-item" data-command="jw.deploy">${uiIcon('upload')} Executar deploy</div>
+        <div class="menu-item" data-command="jw.rollback">${uiIcon('rollback')} Rollback (Reverter último)</div>
+        <div class="menu-item" data-command="jw.ports">${uiIcon('ports')} Portas disponíveis</div>
+        <div class="menu-item" data-command="jw.openFirewallPort">${uiIcon('shield')} Abrir porta firewall</div>
+        <div class="menu-item" data-command="jw.openSetupStudio">${uiIcon('settings')} Configuração Visual (.jw &amp; PM2)</div>
+        <div class="menu-item" data-command="jw.configureServers">${uiIcon('server')} Servidores Globais</div>
       </div>
     </div>
 
@@ -894,35 +913,35 @@ body {
       </div>
       <div id="progressText" class="progress-text">Iniciando...</div>
       <div id="stepper" class="stepper">
-        <div class="step" data-step="pre-deploy"><span class="step-icon">○</span> Build Local (Pré-deploy)</div>
-        <div class="step" data-step="connecting"><span class="step-icon">○</span> Conexão Remota</div>
-        <div class="step" data-step="pm2-stop"><span class="step-icon">○</span> Parar PM2</div>
-        <div class="step" data-step="backup"><span class="step-icon">○</span> Backup de Segurança</div>
-        <div class="step" data-step="uploading"><span class="step-icon">○</span> Envio de Arquivos</div>
-        <div class="step" data-step="post-deploy"><span class="step-icon">○</span> Comandos Pós-deploy</div>
-        <div class="step" data-step="pm2-start"><span class="step-icon">○</span> Iniciar PM2</div>
+        <div class="step" data-step="pre-deploy"><span class="step-icon">${uiIcon('circle')}</span> Build Local (Pré-deploy)</div>
+        <div class="step" data-step="connecting"><span class="step-icon">${uiIcon('circle')}</span> Conexão Remota</div>
+        <div class="step" data-step="pm2-stop"><span class="step-icon">${uiIcon('circle')}</span> Parar PM2</div>
+        <div class="step" data-step="backup"><span class="step-icon">${uiIcon('circle')}</span> Backup de Segurança</div>
+        <div class="step" data-step="uploading"><span class="step-icon">${uiIcon('circle')}</span> Envio de Arquivos</div>
+        <div class="step" data-step="post-deploy"><span class="step-icon">${uiIcon('circle')}</span> Comandos Pós-deploy</div>
+        <div class="step" data-step="pm2-start"><span class="step-icon">${uiIcon('circle')}</span> Iniciar PM2</div>
       </div>
     </div>
 
     <div class="toolbar-quick">
-      <button class="tool" data-command="jw.deploy"><span>☁</span> Deploy</button>
-      <button class="tool" data-command="jw.rollback" title="Reverter último deploy no servidor ativo"><span>⎌</span> Rollback</button>
-      <button class="tool" id="refresh"><span>↻</span> Atualizar</button>
-      <button class="tool" data-command="jw.openTerminal"><span>⌘</span> Terminal</button>
+      <button class="tool" data-command="jw.deploy">${uiIcon('cloudUpload')} Deploy</button>
+      <button class="tool" data-command="jw.rollback" title="Reverter último deploy no servidor ativo">${uiIcon('rollback')} Rollback</button>
+      <button class="tool" id="refresh">${uiIcon('refresh')} Atualizar</button>
+      <button class="tool" data-command="jw.openTerminal">${uiIcon('terminal')} Terminal</button>
     </div>
   </div>
 
   <div class="section">
     <div id="sectionHeader" class="section-header">
       <div class="section-title">
-        <span id="twisty" class="twisty">⌄</span>
+        <span id="twisty" class="twisty">${uiIcon('chevronDown')}</span>
         <span>Alterações</span>
         <span id="count" class="header-count">0</span>
       </div>
       <div class="header-actions" onclick="event.stopPropagation()">
-        <button id="btnToggleView" class="header-btn" title="Alternar modo de exibição (Árvore / Lista)">☵</button>
-        <button id="btnCollapseAll" class="header-btn" title="Recolher todas as pastas">⇱</button>
-        <button id="btnRefreshSection" class="header-btn" title="Atualizar">↻</button>
+        <button id="btnToggleView" class="header-btn" title="Alternar modo de exibição (Árvore / Lista)">${uiIcon('treeView')}</button>
+        <button id="btnCollapseAll" class="header-btn" title="Recolher todas as pastas">${uiIcon('collapseAll')}</button>
+        <button id="btnRefreshSection" class="header-btn" title="Atualizar">${uiIcon('refresh')}</button>
       </div>
     </div>
     <div id="changes" class="changes"></div>
@@ -957,6 +976,10 @@ let mainButtonMode = 'commit';
 const collapsedDirs = new Set();
 
 const send = (m) => vscode.postMessage(m);
+const UI_ICONS = ${JSON.stringify(SVG_ICONS)};
+function icon(name) {
+  return UI_ICONS[name] ? '<span class="ui-svg" aria-hidden="true">' + UI_ICONS[name] + '</span>' : '';
+}
 
 function autoGrow() {
   input.style.height = 'auto';
@@ -1022,12 +1045,12 @@ function updateMainActionButton() {
   // ou se um commit acabou de ser gravado, exibe botão "Deploy"
   if (!hasUncommittedChanges && serverPending > 0) {
     mainButtonMode = 'deploy';
-    commitBtn.innerHTML = '<span>☁</span> Deploy (' + serverPending + ')';
+    commitBtn.innerHTML = icon('cloudUpload') + ' Deploy (' + serverPending + ')';
     commitBtn.classList.add('deploy-mode');
     commitBtn.title = 'Executar deploy (jw push) para ' + (activeSrv || 'servidor');
   } else {
     mainButtonMode = 'commit';
-    commitBtn.innerHTML = '<span>✓</span> Confirmação';
+    commitBtn.innerHTML = icon('check') + ' Confirmação';
     commitBtn.classList.remove('deploy-mode');
     commitBtn.title = 'Criar commit JW (jw commit)';
   }
@@ -1056,13 +1079,13 @@ document.querySelectorAll('[data-mode]').forEach((el) => {
 
 document.getElementById('sectionHeader').onclick = () => {
   changes.classList.toggle('collapsed');
-  document.getElementById('twisty').textContent = changes.classList.contains('collapsed') ? '›' : '⌄';
+  document.getElementById('twisty').innerHTML = changes.classList.contains('collapsed') ? icon('chevronRight') : icon('chevronDown');
 };
 
 btnToggleView.onclick = (e) => {
   e.stopPropagation();
   viewMode = viewMode === 'tree' ? 'list' : 'tree';
-  btnToggleView.textContent = viewMode === 'tree' ? '☵' : '☷';
+  btnToggleView.innerHTML = viewMode === 'tree' ? icon('treeView') : icon('listView');
   btnToggleView.title = viewMode === 'tree' ? 'Visualizar como lista' : 'Visualizar como árvore';
   render();
 };
@@ -1072,7 +1095,7 @@ btnCollapseAll.onclick = (e) => {
   const allFolderChildren = changes.querySelectorAll('.folder-children');
   const allFolderTwisties = changes.querySelectorAll('.folder-twisty');
   allFolderChildren.forEach((el) => el.classList.add('collapsed'));
-  allFolderTwisties.forEach((el) => el.textContent = '›');
+  allFolderTwisties.forEach((el) => el.innerHTML = icon('chevronRight'));
   changes.querySelectorAll('[data-dirpath]').forEach((el) => {
     collapsedDirs.add(el.dataset.dirpath);
   });
@@ -1244,7 +1267,7 @@ function renderTree(nodes, container, depth = 0) {
 
       const twisty = document.createElement('span');
       twisty.className = 'folder-twisty';
-      twisty.textContent = isCollapsed ? '›' : '⌄';
+      twisty.innerHTML = isCollapsed ? icon('chevronRight') : icon('chevronDown');
       folderRow.appendChild(twisty);
 
       const fIcon = document.createElement('span');
@@ -1263,7 +1286,7 @@ function renderTree(nodes, container, depth = 0) {
 
       const more = document.createElement('button');
       more.className = 'more-btn';
-      more.textContent = '⋯';
+      more.innerHTML = icon('more');
       more.title = 'Ações da pasta';
       more.onclick = (e) => menuAt(e, node, true);
       folderRow.appendChild(more);
@@ -1277,12 +1300,12 @@ function renderTree(nodes, container, depth = 0) {
         if (collapsedDirs.has(node.path)) {
           collapsedDirs.delete(node.path);
           childrenContainer.classList.remove('collapsed');
-          twisty.textContent = '⌄';
+          twisty.innerHTML = icon('chevronDown');
           if (currentIcon) currentIcon.outerHTML = getFolderIcon(false);
         } else {
           collapsedDirs.add(node.path);
           childrenContainer.classList.add('collapsed');
-          twisty.textContent = '›';
+          twisty.innerHTML = icon('chevronRight');
           if (currentIcon) currentIcon.outerHTML = getFolderIcon(true);
         }
       };
@@ -1313,7 +1336,7 @@ function renderTree(nodes, container, depth = 0) {
 
       const more = document.createElement('button');
       more.className = 'more-btn';
-      more.textContent = '⋯';
+      more.innerHTML = icon('more');
       more.title = 'Ações JW';
       more.onclick = (e) => menuAt(e, node, false);
       fileRow.appendChild(more);
@@ -1357,7 +1380,7 @@ function renderList(changesList, container) {
 
     const more = document.createElement('button');
     more.className = 'more-btn';
-    more.textContent = '⋯';
+    more.innerHTML = icon('more');
     more.title = 'Ações JW';
     more.onclick = (e) => menuAt(e, c, false);
     row.appendChild(more);
@@ -1390,14 +1413,22 @@ function render() {
     const btnSetup = document.createElement('button');
     btnSetup.type = 'button';
     btnSetup.className = 'setup-cta-btn';
-    btnSetup.textContent = '⚙ Configurar Projeto JW';
+    btnSetup.style.display = 'flex';
+    btnSetup.style.alignItems = 'center';
+    btnSetup.style.justifyContent = 'center';
+    btnSetup.style.gap = '6px';
+    btnSetup.innerHTML = icon('settings') + ' Configurar Projeto JW';
     btnSetup.onclick = () => send({ type: 'command', command: 'jw.openSetupStudio' });
     card.appendChild(btnSetup);
 
     const btnServers = document.createElement('button');
     btnServers.type = 'button';
     btnServers.className = 'setup-cta-btn secondary';
-    btnServers.textContent = '🖥 Gerenciar Servidores';
+    btnServers.style.display = 'flex';
+    btnServers.style.alignItems = 'center';
+    btnServers.style.justifyContent = 'center';
+    btnServers.style.gap = '6px';
+    btnServers.innerHTML = icon('server') + ' Gerenciar Servidores';
     btnServers.onclick = () => send({ type: 'command', command: 'jw.configureServers' });
     card.appendChild(btnServers);
 
@@ -1471,16 +1502,16 @@ function updateStepper(activeStage, text, percent) {
   steps.forEach((st) => {
     const sName = st.dataset.step;
     const sIdx = STEP_ORDER.indexOf(sName);
-    const icon = st.querySelector('.step-icon');
+    const stepIconEl = st.querySelector('.step-icon');
     st.classList.remove('active', 'done');
     if (activeStage === 'done' || (activeIdx >= 0 && sIdx < activeIdx)) {
       st.classList.add('done');
-      if (icon) icon.textContent = '✓';
+      if (stepIconEl) stepIconEl.innerHTML = icon('check');
     } else if (sIdx === activeIdx) {
       st.classList.add('active');
-      if (icon) icon.textContent = '●';
+      if (stepIconEl) stepIconEl.innerHTML = icon('circleDot');
     } else {
-      if (icon) icon.textContent = '○';
+      if (stepIconEl) stepIconEl.innerHTML = icon('circle');
     }
   });
 }
